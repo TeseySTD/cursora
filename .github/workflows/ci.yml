@@ -100,10 +100,17 @@ jobs:
       - run: pnpm lint:py
       - run: pnpm typecheck:py
       - run: pnpm db:migrate
-      - run: pnpm test:api
-      - run: pnpm test:features
-      - run: pnpm test:ml
-      - run: pnpm test:ml:replay
+      # JUnit XML reports feed the test cycle summary (CAPTHCA-52).
+      - run: pnpm test:api --junitxml=test-reports/api.xml
+      - run: pnpm test:features --junitxml=test-reports/features.xml
+      - run: pnpm test:ml --junitxml=test-reports/ml.xml
+      - run: pnpm test:ml:replay --junitxml=test-reports/ml-replay.xml
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: junit-python
+          path: test-reports/
+          if-no-files-found: warn
 
   frontend:
     needs: changes

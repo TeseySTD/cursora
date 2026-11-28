@@ -1,0 +1,8 @@
+test: add quality suite, trajectory features and model evaluation
+
+- cursora-features: trajectory_features(), resampled in time so 60 Hz bots and
+  240 Hz humans are comparable (CAPTHCA-50)
+- cursora_ml.evaluation: baseline ladder, bootstrap 95% intervals, slices,
+  calibration, experiment log (CAPTHCA-51)
+- pytest suites for data, pipeline and API/model contract, tied to DR/NFR/M
+  requirement ids; CI uploads JUnit XML reports (CAPTHCA-52)
