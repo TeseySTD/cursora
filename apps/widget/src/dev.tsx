@@ -28,6 +28,7 @@ const VIEWS: Record<string, WidgetView> = {
   "Access restored": { state: "verified" },
   "Verification failed": { state: "failed", attempt: 2, maxAttempts: 3 },
   "Temporarily blocked": { state: "blocked", retryInMinutes: 14 },
+  "Blocked by the Risk Engine": { state: "blocked", reason: "risk", retryInMinutes: 15 },
   Hidden: { state: "hidden" },
 };
 

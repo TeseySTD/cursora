@@ -116,6 +116,35 @@ describe("batcher", () => {
     batcher.stop();
   });
 
+  it("lets a flush be awaited until the transport has answered", async () => {
+    let answer = () => {};
+    const send = vi.fn<SignalTransport["send"]>(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    const batcher = createBatcher(document, { send });
+    let settled = false;
+
+    const flushing = batcher.flush().then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    answer();
+    await flushing;
+    expect(settled).toBe(true);
+    batcher.stop();
+  });
+
+  it("settles a flush even when the transport fails", async () => {
+    const send = vi.fn<SignalTransport["send"]>(() => Promise.reject(new Error("offline")));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const batcher = createBatcher(document, { send });
+
+    await expect(batcher.flush()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+    batcher.stop();
+  });
+
   it("sends early when the batch is full", () => {
     const { transport, send } = stubTransport();
     const batcher = createBatcher(document, transport, { maxBatchSize: 2 });

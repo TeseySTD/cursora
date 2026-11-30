@@ -20,6 +20,8 @@ export interface MountedWidget {
   host: HTMLElement;
   shadowRoot: ShadowRoot;
   setView: (view: WidgetView) => void;
+  /** Sends the buffered signals now; settles once the API answered, never rejects. */
+  flushSignals: () => Promise<void>;
   /** Stops signal collection for good, e.g. when the API does not know the site key. */
   stopSignals: () => void;
   unmount: () => void;
@@ -75,7 +77,7 @@ export function mountWidget(
             onCheck={() => {
               // The checkbox click sends the accumulated signals right away (BR-14). The click
               // itself is already buffered: the collector listens in the capture phase.
-              signals.flush();
+              void signals.flush();
               onCheck?.();
             }}
           />
@@ -88,6 +90,7 @@ export function mountWidget(
     host,
     shadowRoot,
     setView: render,
+    flushSignals: signals.flush,
     stopSignals: signals.stop,
     unmount: () => {
       signals.stop();
