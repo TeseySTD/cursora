@@ -786,7 +786,7 @@
     },
     "/v1/insights/summary": {
       "get": {
-        "description": "Assessment counts of a site over the last ``days`` days.\n\nSTUB: fixed numbers in the final shape.",
+        "description": "Assessment counts of a site over the last ``days`` UTC days, today included.\n\nOne row per assessment of every stage; days without assessments are zeros.",
         "operationId": "insights_summary",
         "parameters": [
           {
@@ -804,6 +804,7 @@
             "required": false,
             "schema": {
               "default": 7,
+              "maximum": 365,
               "minimum": 1,
               "title": "Days",
               "type": "integer"
@@ -820,6 +821,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "No site has this id."
           },
           "422": {
             "content": {
@@ -1186,7 +1190,7 @@
     },
     "/v1/sites": {
       "get": {
-        "description": "The sites the admin manages. STUB: one fixed demo site.",
+        "description": "The sites the admin manages.",
         "operationId": "tenant_list_sites",
         "responses": {
           "200": {
@@ -1212,7 +1216,7 @@
     },
     "/v1/sites/{site_id}": {
       "get": {
-        "description": "One site. STUB: a fixed demo site under the requested id.",
+        "description": "One site.",
         "operationId": "tenant_get_site",
         "parameters": [
           {
@@ -1256,7 +1260,7 @@
         ]
       },
       "patch": {
-        "description": "Change a site's sensitivity. STUB: echoes the new value, nothing is stored.",
+        "description": "Change a site's sensitivity (0-100).",
         "operationId": "tenant_update_site",
         "parameters": [
           {
