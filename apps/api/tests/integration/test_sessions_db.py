@@ -15,7 +15,7 @@ from cursora_api.modules.sessions.repository import (
     SessionRepository,
     count_sessions_since_query,
 )
-from cursora_api.modules.sessions.service import new_session_id
+from cursora_api.modules.sessions.service import SessionService, new_session_id
 from cursora_api.modules.tenant.models import Site
 from cursora_api.modules.tenant.service import TenantService
 
@@ -225,3 +225,36 @@ async def test_reported_webdriver_reads_the_env_signal(app: FastAPI, site: Site)
         ]
 
     assert results == [True, False, False]
+
+
+async def test_stale_transition_does_not_overwrite_a_block(app: FastAPI, site: Site) -> None:
+    now = datetime.now(UTC)
+    session = _session_from(site, None, now)
+    await _add_sessions(app, session)
+    block_end = now + timedelta(minutes=15)
+
+    # Two parallel requests: the first reads the session while it is still new, the second
+    # blocks it, then the first tries to move it on from the state it saw.
+    async with app.state.sessionmaker() as first, app.state.sessionmaker() as second:
+        service = SessionService.for_db(first, ttl=timedelta(minutes=30))
+        seen = await service.require_live_session(session.id)
+        assert seen.state is SessionState.NEW
+        blocked = await SessionRepository(second).transition(
+            session.id,
+            from_state=SessionState.NEW,
+            to_state=SessionState.BLOCKED,
+            expires_at=block_end,
+        )
+
+        current = await service.transition(
+            seen, to=SessionState.CHALLENGE_REQUIRED, expires_at=now + timedelta(minutes=30)
+        )
+
+    assert blocked is not None and blocked.state is SessionState.BLOCKED
+    assert current.state is SessionState.BLOCKED
+    assert current.expires_at == block_end
+    async with app.state.sessionmaker() as db:
+        stored = await db.scalar(
+            text("SELECT state FROM widget_sessions WHERE id = :id"), {"id": session.id}
+        )
+    assert stored == "blocked"

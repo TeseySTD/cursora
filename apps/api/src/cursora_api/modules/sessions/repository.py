@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, Select, exists, func, literal, select, upd
 from sqlalchemy.dialects.postgresql import CIDR
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
+from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
 
 # A client IP, or the network around it.
 type IpSource = IPv4Address | IPv6Address | IPv4Network | IPv6Network
@@ -38,12 +38,38 @@ class SessionRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
 
-    async def get(self, session_id: str) -> WidgetSession | None:
-        return await self._db.get(WidgetSession, session_id)
+    async def get(self, session_id: str, *, fresh: bool = False) -> WidgetSession | None:
+        """The session row; ``fresh`` reads it from the database even if this database session
+        already holds a copy, which another request may have changed since."""
+        return await self._db.get(WidgetSession, session_id, populate_existing=fresh)
 
     async def add(self, session: WidgetSession) -> None:
         self._db.add(session)
         await self._db.commit()
+
+    async def transition(
+        self,
+        session_id: str,
+        *,
+        from_state: SessionState,
+        to_state: SessionState,
+        expires_at: datetime,
+    ) -> WidgetSession | None:
+        """Set the state and expiry if the session is still in ``from_state``, in one
+        conditional UPDATE. Returns the updated session, or None if it was not in that state
+        (another request changed it first) or does not exist."""
+        updated = await self._db.scalar(
+            update(WidgetSession)
+            .where(WidgetSession.id == session_id, WidgetSession.state == from_state)
+            .values(state=to_state, expires_at=expires_at)
+            .returning(WidgetSession)
+            # Only the row the database returns updates the copy this database session holds:
+            # SQLAlchemy's default would apply the WHERE to that copy in Python and could mark
+            # a stale copy as updated although the database row did not match.
+            .execution_options(synchronize_session=False, populate_existing=True)
+        )
+        await self._db.commit()
+        return updated
 
     async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
         count = await self._db.scalar(count_sessions_since_query(source, since))

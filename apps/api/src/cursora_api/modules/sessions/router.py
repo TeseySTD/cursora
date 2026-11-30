@@ -3,13 +3,14 @@
 from datetime import timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from cursora_api.core.client_ip import client_ip
 from cursora_api.core.config import SettingsDep
 from cursora_api.core.db import SessionDep
+from cursora_api.modules.sessions.cookie import SessionCookie, set_session_cookie
 from cursora_api.modules.sessions.repository import SessionRepository
 from cursora_api.modules.sessions.schemas import SessionRequest, SessionResponse, SignalBatchIn
 from cursora_api.modules.sessions.service import (
@@ -21,20 +22,12 @@ from cursora_api.modules.sessions.service import (
     SignalService,
     SiteNotFoundError,
 )
-from cursora_api.modules.tenant.service import TenantService
-
-# Holds the session id. Never log or return its value.
-SESSION_COOKIE = "cursora_session"
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 
 def get_session_service(db: SessionDep, settings: SettingsDep) -> SessionService:
-    return SessionService(
-        SessionRepository(db),
-        TenantService.for_db(db),
-        ttl=timedelta(seconds=settings.session_ttl_s),
-    )
+    return SessionService.for_db(db, ttl=timedelta(seconds=settings.session_ttl_s))
 
 
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
@@ -50,7 +43,6 @@ def get_signal_service(db: SessionDep, settings: SettingsDep) -> SignalService:
 
 
 SignalServiceDep = Annotated[SignalService, Depends(get_signal_service)]
-SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 
 
 @router.post(
@@ -90,15 +82,7 @@ async def ensure_session(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown site key") from None
     if created:
         response.status_code = status.HTTP_201_CREATED
-        response.set_cookie(
-            SESSION_COOKIE,
-            session.id,
-            expires=session.expires_at,
-            path="/",
-            secure=settings.session_cookie_secure,
-            httponly=True,
-            samesite=settings.session_cookie_samesite,
-        )
+        set_session_cookie(response, session, settings)
     return SessionResponse(state=session.state, expires_at=session.expires_at)
 
 

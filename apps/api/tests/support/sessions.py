@@ -6,9 +6,9 @@ from ipaddress import IPv4Network, IPv6Network
 
 from httpx import Response
 
-from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
+from cursora_api.modules.sessions.cookie import SESSION_COOKIE
+from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
 from cursora_api.modules.sessions.repository import IpSource, SessionRepository
-from cursora_api.modules.sessions.router import SESSION_COOKIE
 
 
 class InMemorySessionRepository(SessionRepository):
@@ -18,12 +18,27 @@ class InMemorySessionRepository(SessionRepository):
         self.rows: dict[str, WidgetSession] = {}
         self.batches: list[SignalBatch] = []
 
-    async def get(self, session_id: str) -> WidgetSession | None:
+    async def get(self, session_id: str, *, fresh: bool = False) -> WidgetSession | None:
         return self.rows.get(session_id)
 
     async def add(self, session: WidgetSession) -> None:
         assert session.id not in self.rows, "primary key violation"
         self.rows[session.id] = session
+
+    async def transition(
+        self,
+        session_id: str,
+        *,
+        from_state: SessionState,
+        to_state: SessionState,
+        expires_at: datetime,
+    ) -> WidgetSession | None:
+        session = self.rows.get(session_id)
+        if session is None or session.state is not from_state:
+            return None
+        session.state = to_state
+        session.expires_at = expires_at
+        return session
 
     async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
         def matches(session: WidgetSession) -> bool:

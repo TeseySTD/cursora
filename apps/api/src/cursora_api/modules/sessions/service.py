@@ -31,6 +31,17 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+async def _live_session(
+    repository: SessionRepository, session_id: str | None, now: datetime
+) -> WidgetSession:
+    """The live session with ``session_id``, or ``SessionInvalidError``."""
+    if session_id:
+        session = await repository.get(session_id)
+        if session is not None and session.expires_at > now:
+            return session
+    raise SessionInvalidError
+
+
 class SiteNotFoundError(Exception):
     """No site has the site key the widget sent."""
 
@@ -106,6 +117,31 @@ class SessionService:
         await self._repository.add(session)
         return session, True
 
+    async def require_live_session(self, session_id: str | None) -> WidgetSession:
+        """The live session from the cookie, or ``SessionInvalidError`` when there is no cookie
+        or its session is unknown or expired. Other modules act only on a live session."""
+        return await _live_session(self._repository, session_id, self._clock())
+
+    async def transition(
+        self, session: WidgetSession, *, to: SessionState, expires_at: datetime
+    ) -> WidgetSession:
+        """Move ``session`` from its current state to ``to`` with a new expiry, and return it.
+
+        The update applies only if the stored state is still the one ``session`` holds. If
+        another request changed it first, nothing is written and the session is returned as
+        that request left it, so a stale caller can never undo, say, a block.
+        Raises ``SessionInvalidError`` if the session no longer exists.
+        """
+        updated = await self._repository.transition(
+            session.id, from_state=session.state, to_state=to, expires_at=expires_at
+        )
+        if updated is not None:
+            return updated
+        current = await self._repository.get(session.id, fresh=True)
+        if current is None:
+            raise SessionInvalidError
+        return current
+
     async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
         """Sessions of any site created from a client IP or network after ``since`` (BR-19)."""
         return await self._repository.count_sessions_since(source, since)
@@ -147,11 +183,7 @@ class SignalService:
         Signals are accepted only for a live session; without one the widget opens a new
         session instead of retrying (CAPTHCA-17 AC4).
         """
-        if session_id:
-            session = await self._repository.get(session_id)
-            if session is not None and session.expires_at > self._clock():
-                return session
-        raise SessionInvalidError
+        return await _live_session(self._repository, session_id, self._clock())
 
     async def check_rate(self, session: WidgetSession) -> None:
         """Raise ``RateLimitedError`` once the session reached the batch limit in the window.

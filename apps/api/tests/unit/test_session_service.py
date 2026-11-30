@@ -6,8 +6,13 @@ import pytest
 from support.sessions import FakeClock, InMemorySessionRepository
 from support.tenant import InMemorySiteRepository
 
-from cursora_api.modules.sessions.models import SESSION_ID_MAX_LENGTH, SessionState
-from cursora_api.modules.sessions.service import SessionService, SiteNotFoundError, new_session_id
+from cursora_api.modules.sessions.models import SESSION_ID_MAX_LENGTH, SessionState, WidgetSession
+from cursora_api.modules.sessions.service import (
+    SessionInvalidError,
+    SessionService,
+    SiteNotFoundError,
+    new_session_id,
+)
 from cursora_api.modules.tenant.models import Site
 from cursora_api.modules.tenant.service import TenantService
 
@@ -170,3 +175,49 @@ async def test_session_without_a_client_ip(service: SessionService, site: Site) 
     session, _ = await service.get_or_create(None, site.site_key)
 
     assert session.client_ip is None
+
+
+async def test_require_live_session(service: SessionService, clock: FakeClock, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+
+    assert await service.require_live_session(session.id) is session
+    for session_id in (None, "", "unknown"):
+        with pytest.raises(SessionInvalidError):
+            await service.require_live_session(session_id)
+    clock.now = session.expires_at
+    with pytest.raises(SessionInvalidError):
+        await service.require_live_session(session.id)
+
+
+async def test_transition_sets_state_and_expiry(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+    block_end = NOW + timedelta(minutes=15)
+
+    moved = await service.transition(session, to=SessionState.BLOCKED, expires_at=block_end)
+
+    assert moved.state is SessionState.BLOCKED
+    assert moved.expires_at == block_end
+
+
+async def test_stale_transition_does_not_overwrite_a_block(
+    service: SessionService, repository: InMemorySessionRepository, site: Site
+) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+    # What a parallel request saw: the session still new.
+    stale = WidgetSession(
+        id=session.id,
+        site_id=session.site_id,
+        state=SessionState.NEW,
+        created_at=session.created_at,
+        expires_at=session.expires_at,
+    )
+    block_end = NOW + timedelta(minutes=15)
+    await service.transition(session, to=SessionState.BLOCKED, expires_at=block_end)
+
+    current = await service.transition(
+        stale, to=SessionState.CHALLENGE_REQUIRED, expires_at=session.expires_at
+    )
+
+    assert current.state is SessionState.BLOCKED
+    assert current.expires_at == block_end
+    assert repository.rows[session.id].state is SessionState.BLOCKED
