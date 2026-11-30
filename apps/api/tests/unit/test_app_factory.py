@@ -16,6 +16,7 @@ def test_create_app_returns_configured_app(settings: Settings) -> None:
         "/v1/gate/check",
         "/v1/sessions",
         "/v1/sessions/signals",
+        "/v1/risk/decision",
     } <= set(app.openapi()["paths"])
 
 
@@ -32,4 +33,5 @@ def test_operation_ids_are_stable(app: FastAPI) -> None:
         "gate_check",
         "sessions_ensure_session",
         "sessions_ingest_signals",
+        "risk_request_decision",
     }

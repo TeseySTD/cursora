@@ -1,6 +1,38 @@
 {
   "components": {
     "schemas": {
+      "Decision": {
+        "enum": [
+          "allow",
+          "challenge",
+          "block"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
+      "DecisionResponse": {
+        "description": "The decision on the visitor's session and the session it left.\n\nNever the score, the rules (BR-11) or the session id, which stays in the HttpOnly cookie.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState"
+          }
+        },
+        "required": [
+          "decision",
+          "state",
+          "expires_at"
+        ],
+        "title": "DecisionResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -191,6 +223,59 @@
         "summary": "Check",
         "tags": [
           "gate"
+        ]
+      }
+    },
+    "/v1/risk/decision": {
+      "post": {
+        "description": "The Risk Engine's decision on the visitor's session: ``allow``, ``challenge`` or ``block``.\n\nCalled by the widget, with the session cookie and no body, once it has opened a new session\nand sent its signals. A ``new`` or ``challenge_required`` session is assessed and its state\nfollows the decision (``verified``, ``challenge_required``, ``blocked`` for 15 minutes); a\n``verified`` or ``blocked`` session is answered from its state. When a block moves the\nsession's expiry, the cookie is set again to expire with it.",
+        "operationId": "risk_request_decision",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "cursora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursora Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No session cookie, or its session is unknown or expired. Nothing is assessed; open a new session instead."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Decision",
+        "tags": [
+          "risk"
         ]
       }
     },
