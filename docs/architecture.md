@@ -21,6 +21,7 @@ flowchart LR
   DB[(PostgreSQL)]
 
   W -- signals --> S
+  W -- "decision request" --> R
   W -- "form + token" --> O
   O -- "verify token (secret key)" --> API
   A -- settings / stats --> T & I
@@ -113,5 +114,31 @@ the pure `RiskEvaluator`:
 No ML score is passed yet. Every assessment is stored in `decisions` with the sensitivity in force
 and the /24 or /48 prefix of the client IP. Rule weights, the User-Agent and header lists and the
 sensitivity mapping are placeholders marked `TODO(team)` (OQ-15, OQ-16, OQ-17, OQ-21).
+
+## Decision request
+
+When a page with the widget loads and the session is `new`, the widget sends the signals it has
+buffered (including `env`) and then calls `POST /v1/risk/decision` with the session cookie and
+no body. The API answers `401` without a live session, assessing nothing; otherwise it returns
+only the decision, the session state and `expires_at`, never the score, the rules or the session
+id. Session states follow the decision:
+
+| Session state        | Decision request does                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| `new`                | Assess and record; `allow` → `verified`, `challenge` → `challenge_required`, `block` → `blocked` |
+| `challenge_required` | Assess and record again; never better than `challenge`, so it stays or becomes `blocked`         |
+| `verified`           | Answer `allow` from the state, no new assessment                                                 |
+| `blocked`            | Answer `block` from the state, no new assessment                                                 |
+
+A block moves `expires_at` to 15 minutes after the decision and sets the cookie again to expire
+with it, so when it ends the next page load simply gets a new session. It applies to the session
+only, never to the IP (BR-19). The state change is a conditional `UPDATE` on the state the
+request saw, so a parallel request can never turn `blocked` back into another state.
+
+The widget shows nothing on `allow`, the checkbox on `challenge` and a temporary-block message
+with the minutes left on `block`. A session restored from the cookie is shown from its state
+without a new request. If the decision cannot be obtained, the widget stays hidden. The
+decision-to-state mapping (OQ-18), the page-load timing (OQ-19), whether `verified` is ever
+re-assessed (OQ-10) and fail-open (OQ-11) are still `TODO(team)`.
 
 Open decisions (status codes, signals, rules, thresholds) are marked `TODO(team)` in the code.
