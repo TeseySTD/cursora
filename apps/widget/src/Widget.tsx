@@ -20,9 +20,8 @@ export type BlockReason = "risk" | "attempts";
 /**
  * What the widget shows. "hidden" is the `allow` decision: the visitor sees nothing.
  *
- * The initial view follows the API's decision or the restored session state (`main.tsx`); the
- * views after the checkbox are still set by the host of `mountWidget`.
- * TODO(team): the checkbox and CAPTCHA transitions (CAPTHCA-19, CAPTHCA-20).
+ * Every view follows the API's answers: the decision, the restored session state or the result of
+ * the checkbox (`lib/flow.ts`).
  */
 export type WidgetView =
   | { state: "hidden" }

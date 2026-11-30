@@ -1,4 +1,4 @@
-import { requestAssessment, viewForDecision, viewForSession } from "./lib/decision";
+import { createFlow } from "./lib/flow";
 import { createSessionLink } from "./lib/session";
 import { createApiTransport } from "./lib/signals";
 import { mountWidget, type MountedWidget } from "./mount";
@@ -16,22 +16,10 @@ export interface StartOptions {
   assessmentDelayMs?: number;
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Mounts the widget after `script`, opens the visitor's session and shows what its decision
- * calls for (MVP decisions, section 7). Resolves with the mounted widget once the view is
- * settled.
- *
- * A `verified` or `blocked` session restored from the cookie is shown from its state. Any other
- * session collects signals for a few seconds, sends what is buffered (so the assessment sees the
- * widget's `env` signal) and asks for the initial assessment.
- *
- * TODO(team): D11 also starts the assessment on the first protected-form submit, if that comes
- * earlier, and the widget is to send `X-Cursora-Site-Key` (D2); both belong to the widget state
- * machine (T8). The checkbox click (stage `checkbox`) is T8 as well.
- * TODO(team): fail-open or fail-closed (OQ-11). If no session or no decision can be obtained,
- * the widget stays hidden (fail-open) and logs the error; there is no request timeout.
+ * calls for, then follows the visitor's actions (`lib/flow.ts`). Resolves with the mounted
+ * widget once the initial view is settled.
  */
 export async function startWidget(
   script: HTMLScriptElement,
@@ -55,26 +43,13 @@ export async function startWidget(
       siteKey,
       view: { state: "hidden" },
       signalTransport: createApiTransport(apiBaseUrl, session),
+      // Only called after the mount, once `flow` exists.
+      onCheck: (signalsSent) => void flow.check(signalsSent),
     },
     "afterend",
   );
+  const flow = createFlow({ apiBaseUrl, session, widget, now });
 
-  const opened = await session.open();
-  if (!opened) return widget;
-
-  const restored = viewForSession(opened.state, opened.expires_at, now());
-  if (restored) {
-    widget.setView(restored);
-    return widget;
-  }
-
-  await wait(assessmentDelayMs);
-  await widget.flushSignals();
-  try {
-    const { decision } = await requestAssessment(apiBaseUrl, "initial");
-    widget.setView(viewForDecision(decision));
-  } catch (error) {
-    console.error("[cursora] could not get a decision", error);
-  }
+  await flow.start(assessmentDelayMs);
   return widget;
 }

@@ -1,4 +1,5 @@
-import { within } from "@testing-library/react";
+import { waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,7 +14,7 @@ const NOW = Date.parse("2026-11-30T12:00:00Z");
 const LATER = "2026-11-30T12:30:00Z";
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
-let answers: Record<string, () => Promise<Response>>;
+let answers: Record<string, (request: Request) => Promise<Response>>;
 let script: HTMLScriptElement;
 let widget: MountedWidget | undefined;
 
@@ -26,8 +27,10 @@ beforeEach(() => {
     [ASSESS]: () => json(200, { decision: "allow", state: "verified" }),
   };
   fetchMock = vi.fn<typeof fetch>((input) => {
-    const url = (input as Request).url;
-    return answers[url]?.() ?? Promise.reject(new Error(`unexpected ${url}`));
+    const request = input as Request;
+    return (
+      answers[request.url]?.(request) ?? Promise.reject(new Error(`unexpected ${request.url}`))
+    );
   });
   vi.stubGlobal("fetch", fetchMock);
   script = document.body.appendChild(document.createElement("script"));
@@ -164,4 +167,54 @@ it("stays hidden and asks for no decision when no session can be opened", async 
 
   expect(urls()).toEqual([SESSIONS]);
   expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull();
+});
+
+describe("the checkbox", () => {
+  // The initial assessment asks for the checkbox; `afterCheck` answers the checkbox stage.
+  async function tick(afterCheck: () => Promise<Response>): Promise<MountedWidget> {
+    answers[ASSESS] = async (request) => {
+      const { stage } = (await request.clone().json()) as { stage: string };
+      return stage === "initial"
+        ? json(200, { decision: "challenge", state: "challenge_required" })
+        : afterCheck();
+    };
+    const mounted = await start();
+    await act(async () => {
+      await userEvent.click(ui(mounted).getByRole("checkbox", { name: /not a robot/i }));
+    });
+    return mounted;
+  }
+
+  it("sends the click, then asks at the checkbox stage, and confirms on allow", async () => {
+    const mounted = await tick(() => json(200, { decision: "allow", state: "verified" }));
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
+    );
+    // Session, initial batch and assessment, then the batch with the click before the assessment.
+    expect(urls().slice(3)).toEqual([SIGNALS, ASSESS]);
+    const clickBatch = (await (fetchMock.mock.calls[3]?.[0] as Request).json()) as {
+      signals: { type: string }[];
+    };
+    expect(clickBatch.signals.map((signal) => signal.type)).toContain("click");
+    expect(await (fetchMock.mock.calls[4]?.[0] as Request).json()).toEqual({ stage: "checkbox" });
+  });
+
+  it("shows the temporary block on block", async () => {
+    const mounted = await tick(() => json(200, { decision: "block", state: "blocked" }));
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Temporarily blocked" })).toBeInTheDocument(),
+    );
+    expect(ui(mounted).getByText("Access is paused")).toBeInTheDocument();
+  });
+
+  it("hides the widget and logs when the decision fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const mounted = await tick(() => json(500, { detail: "boom" }));
+
+    await waitFor(() => expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull());
+    expect(error).toHaveBeenCalledWith("[cursora] could not get a decision", expect.any(Error));
+  });
 });
