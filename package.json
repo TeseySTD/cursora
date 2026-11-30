@@ -49,6 +49,7 @@
     "docker:nginx-test": "node scripts/compose.mjs prod run --rm --no-deps nginx nginx -t",
     "skills:outdated": "node scripts/skills-outdated.mjs",
     "ml:notebook": "uv run --package cursora-ml --group notebook marimo edit ml/notebooks",
+    "ml:notebook:watch": "uv run --package cursora-ml --group notebook marimo edit --watch ml/notebooks",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm api:check"
   },
   "devDependencies": {
