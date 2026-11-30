@@ -14,7 +14,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Pointer behaviour playground
+    # Isolation Forest baseline
 
     An exploration of human sessions from
     [CaptchaSolve30k](https://huggingface.co/datasets/Capycap-AI/CaptchaSolve30k) and a first
