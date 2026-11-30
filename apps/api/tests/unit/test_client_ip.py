@@ -7,7 +7,7 @@ from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from starlette.datastructures import Address
 
-from cursora_api.core.client_ip import client_ip, network_prefix
+from cursora_api.core.client_ip import client_ip, hash_ip, network_prefix
 from cursora_api.core.config import Settings
 from cursora_api.main import create_app
 
@@ -104,3 +104,18 @@ async def test_trusted_network_covers_a_chain_of_proxies() -> None:
 )
 def test_network_prefix(ip: IPv4Address | IPv6Address, prefix: IPv4Network | IPv6Network) -> None:
     assert network_prefix(ip) == prefix
+
+
+def test_hash_ip_is_a_keyed_hex_digest() -> None:
+    ip = IPv4Address("198.51.100.7")
+
+    digest = hash_ip(ip, "key-a")
+
+    assert len(digest) == 64
+    assert int(digest, 16) >= 0
+    assert "198.51.100.7" not in digest
+    assert hash_ip(ip, "key-a") == digest
+    assert hash_ip(ip, "key-b") != digest
+    assert hash_ip(IPv4Address("198.51.100.8"), "key-a") != digest
+    # The same address written differently hashes the same.
+    assert hash_ip(IPv6Address("2001:db8::1"), "k") == hash_ip(IPv6Address("2001:0db8::0001"), "k")

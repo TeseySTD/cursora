@@ -1,4 +1,4 @@
-"""Sensitivity 0-100 -> decision thresholds (BR-27; values are OQ-17 placeholders)."""
+"""Sensitivity 0-100 -> decision thresholds (BR-27, MVP decisions section 5)."""
 
 from itertools import pairwise
 
@@ -6,7 +6,7 @@ import pytest
 
 from cursora_api.modules.risk.decision import Decision, severity
 from cursora_api.modules.risk.sensitivity import (
-    DEFAULT_SENSITIVITY,
+    SENSITIVITY_DEFAULT,
     SENSITIVITY_MAX,
     SENSITIVITY_MIN,
     decision_for,
@@ -14,6 +14,13 @@ from cursora_api.modules.risk.sensitivity import (
 )
 
 EVERY_SENSITIVITY = range(SENSITIVITY_MIN, SENSITIVITY_MAX + 1)
+
+
+@pytest.mark.parametrize(
+    ("sensitivity", "challenge", "block"), [(0, 0.60, 0.95), (50, 0.40, 0.825), (100, 0.20, 0.70)]
+)
+def test_decided_thresholds(sensitivity: int, challenge: float, block: float) -> None:
+    assert thresholds(sensitivity) == pytest.approx((challenge, block))
 
 
 @pytest.mark.parametrize(
@@ -29,6 +36,13 @@ def test_zone_edges_belong_to_the_stricter_decision() -> None:
 
     assert decision_for(limits.challenge, 50) is Decision.CHALLENGE
     assert decision_for(limits.block, 50) is Decision.BLOCK
+
+
+def test_still_visitor_is_challenged_only_at_high_sensitivity() -> None:
+    # The demo note: low_activity alone (0.25) is allowed at 50, challenged from about 88.
+    assert decision_for(0.25, 50) is Decision.ALLOW
+    assert decision_for(0.25, 87) is Decision.ALLOW
+    assert decision_for(0.25, 88) is Decision.CHALLENGE
 
 
 def test_challenge_threshold_is_below_block_threshold_everywhere() -> None:
@@ -55,5 +69,5 @@ def test_sensitivity_outside_the_range_is_rejected(sensitivity: int) -> None:
         thresholds(sensitivity)
 
 
-def test_default_sensitivity_is_in_range() -> None:
-    assert SENSITIVITY_MIN <= DEFAULT_SENSITIVITY <= SENSITIVITY_MAX
+def test_default_sensitivity_is_50() -> None:
+    assert SENSITIVITY_DEFAULT == 50

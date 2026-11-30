@@ -5,13 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from cursora_api.core.client_ip import client_ip
+from cursora_api.core.client_ip import client_ip, hash_ip
 from cursora_api.core.config import SettingsDep
 from cursora_api.core.db import SessionDep
+from cursora_api.modules.risk.decision import AssessmentStage
 from cursora_api.modules.risk.repository import DecisionRepository
-from cursora_api.modules.risk.rules import RateLimits
-from cursora_api.modules.risk.schemas import DecisionResponse
-from cursora_api.modules.risk.service import RateWindows, RequestSignals, RiskService
+from cursora_api.modules.risk.schemas import AssessRequest, AssessResponse
+from cursora_api.modules.risk.service import AssessmentService, RequestSignals
 from cursora_api.modules.sessions.cookie import SessionCookie, set_session_cookie
 from cursora_api.modules.sessions.service import SessionInvalidError, SessionService
 from cursora_api.modules.tenant.service import TenantService
@@ -19,27 +19,19 @@ from cursora_api.modules.tenant.service import TenantService
 router = APIRouter(prefix="/risk", tags=["risk"])
 
 
-def get_risk_service(db: SessionDep, settings: SettingsDep) -> RiskService:
-    return RiskService(
+def get_assessment_service(db: SessionDep, settings: SettingsDep) -> AssessmentService:
+    return AssessmentService(
         DecisionRepository(db),
         SessionService.for_db(db, ttl=timedelta(seconds=settings.session_ttl_s)),
         TenantService.for_db(db),
-        limits=RateLimits(
-            ip_sessions_max=settings.risk_ip_sessions_max,
-            network_sessions_max=settings.risk_network_sessions_max,
-        ),
-        windows=RateWindows(
-            ip=timedelta(seconds=settings.risk_ip_window_s),
-            network=timedelta(seconds=settings.risk_network_window_s),
-        ),
     )
 
 
-RiskServiceDep = Annotated[RiskService, Depends(get_risk_service)]
+AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
 
 
 @router.post(
-    "/decision",
+    "/assess",
     responses={
         status.HTTP_401_UNAUTHORIZED: {
             "description": "No session cookie, or its session is unknown or expired. Nothing is "
@@ -47,35 +39,38 @@ RiskServiceDep = Annotated[RiskService, Depends(get_risk_service)]
         },
     },
 )
-async def request_decision(
+async def assess(
+    body: AssessRequest,
     request: Request,
     response: Response,
-    service: RiskServiceDep,
+    service: AssessmentServiceDep,
     settings: SettingsDep,
     session_id: SessionCookie = None,
-) -> DecisionResponse:
-    """The Risk Engine's decision on the visitor's session: ``allow``, ``challenge`` or ``block``.
+) -> AssessResponse:
+    """Assess the visitor's session and move it to the state that follows from the decision.
 
-    Called by the widget, with the session cookie and no body, once it has opened a new session
-    and sent its signals. A ``new`` or ``challenge_required`` session is assessed and its state
-    follows the decision (``verified``, ``challenge_required``, ``blocked`` for 15 minutes); a
-    ``verified`` or ``blocked`` session is answered from its state. When a block moves the
-    session's expiry, the cookie is set again to expire with it.
+    ``initial`` runs a few seconds after the widget loads, ``checkbox`` when the visitor ticks
+    the checkbox (with the buffered signals). ``allow`` makes the session ``verified``,
+    ``challenge`` ``challenge_required`` and ``block`` ``blocked`` for 10 minutes, with the
+    cookie set again to expire with the block. A ``verified`` or ``blocked`` session is answered
+    from its state.
     """
+    ip = client_ip(request)
     signals = RequestSignals(
-        client_ip=client_ip(request),
+        client_ip=ip,
+        ip_hash=None if ip is None else hash_ip(ip, settings.hmac_secret.get_secret_value()),
         user_agent=request.headers.get("user-agent"),
-        # Names only; Starlette gives them in lower case.
-        header_names=frozenset(request.headers.keys()),
+        accept_language=request.headers.get("accept-language"),
     )
     try:
-        outcome = await service.decide(session_id, signals)
+        outcome = await service.assess(
+            session_id,
+            AssessmentStage(body.stage),
+            [signal.model_dump(mode="json") for signal in body.signals or []],
+            signals,
+        )
     except SessionInvalidError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No live session") from None
     if outcome.expiry_changed:
         set_session_cookie(response, outcome.session, settings)
-    return DecisionResponse(
-        decision=outcome.decision,
-        state=outcome.session.state,
-        expires_at=outcome.session.expires_at,
-    )
+    return AssessResponse(decision=outcome.decision, state=outcome.session.state)

@@ -1,6 +1,198 @@
 {
   "components": {
     "schemas": {
+      "AnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/TrajectoryPoint"
+            },
+            "title": "Trajectory",
+            "type": "array"
+          }
+        },
+        "required": [
+          "trajectory"
+        ],
+        "title": "AnswerRequest",
+        "type": "object"
+      },
+      "AnswerResponse": {
+        "properties": {
+          "attempts_left": {
+            "title": "Attempts Left",
+            "type": "integer"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState"
+          }
+        },
+        "required": [
+          "decision",
+          "state",
+          "attempts_left"
+        ],
+        "title": "AnswerResponse",
+        "type": "object"
+      },
+      "AssessRequest": {
+        "additionalProperties": false,
+        "description": "What the widget sends to get a decision for the visitor's session.",
+        "properties": {
+          "signals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Signal"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signals"
+          },
+          "stage": {
+            "enum": [
+              "initial",
+              "checkbox"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "AssessRequest",
+        "type": "object"
+      },
+      "AssessResponse": {
+        "description": "The decision and the session state it left. Never the score, the rules (BR-11) or the\nsession id, which stays in the HttpOnly cookie.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState"
+          }
+        },
+        "required": [
+          "decision",
+          "state"
+        ],
+        "title": "AssessResponse",
+        "type": "object"
+      },
+      "ChallengeResponse": {
+        "description": "A route CAPTCHA: the canvas size, the allowed deviation and the polyline to follow.",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "route": {
+            "items": {
+              "$ref": "#/components/schemas/RoutePoint"
+            },
+            "title": "Route",
+            "type": "array"
+          },
+          "tolerance": {
+            "title": "Tolerance",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "width",
+          "height",
+          "tolerance",
+          "route"
+        ],
+        "title": "ChallengeResponse",
+        "type": "object"
+      },
+      "ClickSignal": {
+        "additionalProperties": false,
+        "properties": {
+          "button": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Button",
+            "type": "integer"
+          },
+          "pointer": {
+            "$ref": "#/components/schemas/PointerType"
+          },
+          "t": {
+            "$ref": "#/components/schemas/PageTime"
+          },
+          "type": {
+            "const": "click",
+            "title": "Type",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/FiniteFloat"
+          },
+          "y": {
+            "$ref": "#/components/schemas/FiniteFloat"
+          }
+        },
+        "required": [
+          "t",
+          "type",
+          "x",
+          "y",
+          "button",
+          "pointer"
+        ],
+        "title": "ClickSignal",
+        "type": "object"
+      },
+      "DailyCounts": {
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "integer"
+          },
+          "block": {
+            "title": "Block",
+            "type": "integer"
+          },
+          "challenge": {
+            "title": "Challenge",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "allow",
+          "challenge",
+          "block"
+        ],
+        "title": "DailyCounts",
+        "type": "object"
+      },
       "Decision": {
         "enum": [
           "allow",
@@ -10,28 +202,54 @@
         "title": "Decision",
         "type": "string"
       },
-      "DecisionResponse": {
-        "description": "The decision on the visitor's session and the session it left.\n\nNever the score, the rules (BR-11) or the session id, which stays in the HttpOnly cookie.",
+      "EnvironmentSignal": {
+        "additionalProperties": false,
+        "description": "Coarse browser parameters, recorded once per page.\n\nDeliberately not a fingerprint: language, timezone, screen size and other high-entropy\nattributes are left out until fingerprints are collected as HMAC hashes (BR-32).",
         "properties": {
-          "decision": {
-            "$ref": "#/components/schemas/Decision"
+          "cookieEnabled": {
+            "title": "Cookieenabled",
+            "type": "boolean"
           },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
+          "devicePixelRatio": {
+            "exclusiveMinimum": 0.0,
+            "title": "Devicepixelratio",
+            "type": "number"
+          },
+          "maxTouchPoints": {
+            "minimum": 0.0,
+            "title": "Maxtouchpoints",
+            "type": "integer"
+          },
+          "t": {
+            "$ref": "#/components/schemas/PageTime"
+          },
+          "type": {
+            "const": "env",
+            "title": "Type",
             "type": "string"
           },
-          "state": {
-            "$ref": "#/components/schemas/SessionState"
+          "viewport": {
+            "$ref": "#/components/schemas/Viewport"
+          },
+          "webdriver": {
+            "title": "Webdriver",
+            "type": "boolean"
           }
         },
         "required": [
-          "decision",
-          "state",
-          "expires_at"
+          "t",
+          "type",
+          "viewport",
+          "devicePixelRatio",
+          "maxTouchPoints",
+          "webdriver",
+          "cookieEnabled"
         ],
-        "title": "DecisionResponse",
+        "title": "EnvironmentSignal",
         "type": "object"
+      },
+      "FiniteFloat": {
+        "type": "number"
       },
       "HTTPValidationError": {
         "properties": {
@@ -62,6 +280,64 @@
         ],
         "title": "HealthResponse",
         "type": "object"
+      },
+      "MoveSignal": {
+        "additionalProperties": false,
+        "description": "A sampled pointer (cursor or touch) position.",
+        "properties": {
+          "pointer": {
+            "$ref": "#/components/schemas/PointerType"
+          },
+          "t": {
+            "$ref": "#/components/schemas/PageTime"
+          },
+          "type": {
+            "const": "move",
+            "title": "Type",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/FiniteFloat"
+          },
+          "y": {
+            "$ref": "#/components/schemas/FiniteFloat"
+          }
+        },
+        "required": [
+          "t",
+          "type",
+          "x",
+          "y",
+          "pointer"
+        ],
+        "title": "MoveSignal",
+        "type": "object"
+      },
+      "PageTime": {
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "PointerType": {
+        "enum": [
+          "mouse",
+          "touch",
+          "pen",
+          ""
+        ],
+        "type": "string"
+      },
+      "RoutePoint": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "Sensitivity": {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
       },
       "SessionRequest": {
         "additionalProperties": false,
@@ -109,6 +385,131 @@
         "title": "SessionState",
         "type": "string"
       },
+      "Signal": {
+        "discriminator": {
+          "mapping": {
+            "click": "#/components/schemas/ClickSignal",
+            "env": "#/components/schemas/EnvironmentSignal",
+            "move": "#/components/schemas/MoveSignal"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MoveSignal"
+          },
+          {
+            "$ref": "#/components/schemas/ClickSignal"
+          },
+          {
+            "$ref": "#/components/schemas/EnvironmentSignal"
+          }
+        ]
+      },
+      "SiteResponse": {
+        "description": "A site as the admin sees it. The secret key hash and the origins are not exposed.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitivity": {
+            "$ref": "#/components/schemas/Sensitivity"
+          },
+          "site_key": {
+            "title": "Site Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "site_key",
+          "sensitivity"
+        ],
+        "title": "SiteResponse",
+        "type": "object"
+      },
+      "SiteUpdate": {
+        "additionalProperties": false,
+        "description": "The only setting the MVP admin edits.",
+        "properties": {
+          "sensitivity": {
+            "$ref": "#/components/schemas/Sensitivity"
+          }
+        },
+        "required": [
+          "sensitivity"
+        ],
+        "title": "SiteUpdate",
+        "type": "object"
+      },
+      "SummaryResponse": {
+        "description": "Assessment counts: one per assessment, of every stage.",
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "integer"
+          },
+          "block": {
+            "title": "Block",
+            "type": "integer"
+          },
+          "challenge": {
+            "title": "Challenge",
+            "type": "integer"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/DailyCounts"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "allow",
+          "challenge",
+          "block",
+          "daily"
+        ],
+        "title": "SummaryResponse",
+        "type": "object"
+      },
+      "TrajectoryPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "minimum": 0.0,
+            "title": "T",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "x",
+          "y"
+        ],
+        "title": "TrajectoryPoint",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -147,6 +548,27 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Viewport": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "minimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "Viewport",
         "type": "object"
       }
     }
@@ -211,26 +633,114 @@
         ]
       }
     },
-    "/v1/gate/check": {
-      "get": {
-        "description": "Nginx ``auth_request`` target for protected routes.\n\nNginx treats 2xx as \"let the request through\" and 401/403 as \"deny\".\nThis stub always allows.\n\nTODO(team): decide the response codes (and any headers) for the\n``challenge_required`` and ``blocked`` outcomes, and how Nginx maps them\n(error_page / redirect to the challenge). Until then: always 204.",
-        "operationId": "gate_check",
+    "/v1/challenges": {
+      "post": {
+        "description": "Issue a route CAPTCHA to a session that has to solve one.\n\nSTUB: always returns the same fixed route.",
+        "operationId": "challenges_issue_challenge",
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "No live session cookie."
+          },
+          "409": {
+            "description": "The session is not in `challenge_required`."
           }
         },
-        "summary": "Check",
+        "summary": "Issue Challenge",
         "tags": [
-          "gate"
+          "challenges"
         ]
       }
     },
-    "/v1/risk/decision": {
+    "/v1/challenges/{challenge_id}/answer": {
       "post": {
-        "description": "The Risk Engine's decision on the visitor's session: ``allow``, ``challenge`` or ``block``.\n\nCalled by the widget, with the session cookie and no body, once it has opened a new session\nand sent its signals. A ``new`` or ``challenge_required`` session is assessed and its state\nfollows the decision (``verified``, ``challenge_required``, ``blocked`` for 15 minutes); a\n``verified`` or ``blocked`` session is answered from its state. When a block moves the\nsession's expiry, the cookie is set again to expire with it.",
-        "operationId": "risk_request_decision",
+        "description": "Check the pointer trajectory the visitor drew along the route.\n\nSTUB: always passes.",
+        "operationId": "challenges_answer_challenge",
         "parameters": [
+          {
+            "in": "path",
+            "name": "challenge_id",
+            "required": true,
+            "schema": {
+              "title": "Challenge Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No live session cookie."
+          },
+          "404": {
+            "description": "No such challenge for this session."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Challenge",
+        "tags": [
+          "challenges"
+        ]
+      }
+    },
+    "/v1/gate/check": {
+      "get": {
+        "description": "Nginx ``auth_request`` target for protected routes.\n\nNginx treats 2xx as \"let the request through\" and 401/403 as \"deny\". The response has no\nbody: Nginx's ``error_page`` decides what the visitor sees.",
+        "operationId": "gate_check",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Cursora-Site-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Cursora-Site-Key"
+            }
+          },
           {
             "in": "cookie",
             "name": "cursora_session",
@@ -249,11 +759,124 @@
           }
         ],
         "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No live verified session: missing, expired, unknown, of another site, `new` or `challenge_required`. Nginx redirects to the challenge page."
+          },
+          "403": {
+            "description": "The session is `blocked`. Nginx serves the blocked page."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "gate"
+        ]
+      }
+    },
+    "/v1/insights/summary": {
+      "get": {
+        "description": "Assessment counts of a site over the last ``days`` days.\n\nSTUB: fixed numbers in the final shape.",
+        "operationId": "insights_summary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DecisionResponse"
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/v1/risk/assess": {
+      "post": {
+        "description": "Assess the visitor's session and move it to the state that follows from the decision.\n\n``initial`` runs a few seconds after the widget loads, ``checkbox`` when the visitor ticks\nthe checkbox (with the buffered signals). ``allow`` makes the session ``verified``,\n``challenge`` ``challenge_required`` and ``block`` ``blocked`` for 10 minutes, with the\ncookie set again to expire with the block. A ``verified`` or ``blocked`` session is answered\nfrom its state.",
+        "operationId": "risk_assess",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "cursora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursora Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessResponse"
                 }
               }
             },
@@ -273,7 +896,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Request Decision",
+        "summary": "Assess",
         "tags": [
           "risk"
         ]
@@ -579,6 +1202,132 @@
           "sessions"
         ]
       }
+    },
+    "/v1/sites": {
+      "get": {
+        "description": "The sites the admin manages. STUB: one fixed demo site.",
+        "operationId": "tenant_list_sites",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SiteResponse"
+                  },
+                  "title": "Response Tenant List Sites",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Sites",
+        "tags": [
+          "tenant"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}": {
+      "get": {
+        "description": "One site. STUB: a fixed demo site under the requested id.",
+        "operationId": "tenant_get_site",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No site has this id."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Site",
+        "tags": [
+          "tenant"
+        ]
+      },
+      "patch": {
+        "description": "Change a site's sensitivity. STUB: echoes the new value, nothing is stored.",
+        "operationId": "tenant_update_site",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No site has this id."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Site",
+        "tags": [
+          "tenant"
+        ]
+      }
     }
   },
   "tags": [
@@ -597,6 +1346,10 @@
     {
       "description": "Risk Engine: features -> score -> decision.",
       "name": "risk"
+    },
+    {
+      "description": "Route CAPTCHA: issue a challenge, check its answer.",
+      "name": "challenges"
     },
     {
       "description": "Nginx auth_request endpoint for protected routes.",

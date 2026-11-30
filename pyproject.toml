@@ -37,3 +37,8 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = ["capycap", "capycap.*"]
 ignore_missing_imports = true
+
+# scikit-learn and joblib ship no type information.
+[[tool.mypy.overrides]]
+module = ["sklearn", "sklearn.*", "joblib", "joblib.*"]
+ignore_missing_imports = true

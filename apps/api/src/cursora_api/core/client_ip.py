@@ -1,5 +1,7 @@
-"""The IP address of the client behind a request, and its network prefix."""
+"""The IP address of the client behind a request, and the forms in which it is stored."""
 
+import hashlib
+import hmac
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 
 from fastapi import Request
@@ -29,3 +31,11 @@ def network_prefix(ip: IPv4Address | IPv6Address) -> IPv4Network | IPv6Network:
     """The network of ``ip`` that is stored instead of it: /24 for IPv4, /48 for IPv6 (BR-44)."""
     length = IPV4_PREFIX_LENGTH if ip.version == 4 else IPV6_PREFIX_LENGTH
     return ip_network(f"{ip}/{length}", strict=False)
+
+
+def hash_ip(ip: IPv4Address | IPv6Address, key: str) -> str:
+    """Hex HMAC-SHA256 of ``ip`` under ``key``: how sessions keep the client IP (D10).
+
+    A pseudonym, not anonymisation: whoever holds the key can test candidate addresses.
+    """
+    return hmac.new(key.encode(), ip.packed, hashlib.sha256).hexdigest()

@@ -16,7 +16,7 @@ PURE_FILES = [
 ]
 # Standard library modules without I/O, clock or randomness, the shared feature package, and
 # the pure modules themselves.
-ALLOWED = {"collections", "dataclasses", "enum", "typing", "cursora_features"}
+ALLOWED = {"collections", "dataclasses", "enum", "re", "typing", "cursora_features"}
 ALLOWED_RISK = {
     "cursora_api.modules.risk.decision",
     "cursora_api.modules.risk.evaluator",

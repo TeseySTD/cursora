@@ -2,13 +2,13 @@
 
 from datetime import datetime, timedelta
 from http.cookies import Morsel, SimpleCookie
-from ipaddress import IPv4Network, IPv6Network
+from typing import Any
 
 from httpx import Response
 
 from cursora_api.modules.sessions.cookie import SESSION_COOKIE
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
-from cursora_api.modules.sessions.repository import IpSource, SessionRepository
+from cursora_api.modules.sessions.repository import SessionRepository
 
 
 class InMemorySessionRepository(SessionRepository):
@@ -32,26 +32,30 @@ class InMemorySessionRepository(SessionRepository):
         from_state: SessionState,
         to_state: SessionState,
         expires_at: datetime,
+        verified_at: datetime | None,
     ) -> WidgetSession | None:
         session = self.rows.get(session_id)
         if session is None or session.state is not from_state:
             return None
         session.state = to_state
         session.expires_at = expires_at
+        session.verified_at = verified_at
         return session
 
-    async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
-        def matches(session: WidgetSession) -> bool:
-            if session.client_ip is None:
-                return False
-            if isinstance(source, IPv4Network | IPv6Network):
-                # ``in`` is False across IP versions, like << in Postgres.
-                return session.client_ip in source
-            return session.client_ip == source
+    async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
+        return [
+            session.id
+            for session in self.rows.values()
+            if session.ip_hash == ip_hash and session.expires_at > live_after
+        ]
 
-        return sum(
-            matches(session) and session.created_at > since for session in self.rows.values()
-        )
+    async def signals_of(self, session_id: str) -> list[dict[str, Any]]:
+        return [
+            signal
+            for batch in self.batches
+            if batch.session_id == session_id
+            for signal in batch.payload.get("signals", [])
+        ]
 
     async def reported_webdriver(self, session_id: str) -> bool:
         return any(

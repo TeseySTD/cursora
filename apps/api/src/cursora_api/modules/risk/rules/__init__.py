@@ -1,158 +1,150 @@
-"""Risk rules v0: pure functions of ``RiskInputs`` that return a ``RuleHit`` or None.
+"""Risk rules: pure functions of ``RiskInputs`` that return a ``RuleHit`` or None.
 
-Rules are internal: site administrators and visitors never see or edit them (BR-11, BR-28).
-Every number the rules use is in the tables below, so the team can change weights and limits
-without touching the logic. Values marked (P) are placeholders.
-
-TODO(team): weight of each sign and how they combine (OQ-16); the automation User-Agent list
-and the browser header list (OQ-15, OQ-16); the network size for IPv6 in the rate rule (OQ-21,
-placeholder /48, the stored prefix of BR-44).
+The rule set, weights and stages are decided in docs/mvp-decisions.md, section 5. Rules are
+internal: site administrators and visitors never see or edit them (BR-11, BR-28). Every number
+the rules use is in this module.
 """
 
-from collections.abc import Iterable
+import re
 from dataclasses import dataclass
 
-from cursora_api.modules.risk.decision import Decision
+from cursora_api.modules.risk.decision import AssessmentStage, Decision
 from cursora_api.modules.risk.evaluator import RiskInputs, Rule, RuleHit
+
+ALL_STAGES = frozenset(AssessmentStage)
+CHECKBOX = frozenset({AssessmentStage.CHECKBOX})
+AFTER_CHECKBOX = frozenset({AssessmentStage.CHECKBOX, AssessmentStage.CHALLENGE})
 
 
 @dataclass(frozen=True, slots=True)
 class RuleSpec:
-    """How much a rule raises the score, and the least strict decision it allows."""
+    """How much a rule adds to the score, at which stages it applies, and the least strict
+    decision it allows."""
 
-    score: float
+    weight: float
+    stages: frozenset[AssessmentStage]
     floor: Decision | None = None
 
 
 RULES: dict[str, RuleSpec] = {
-    # Decided: too many new sessions from one IP or network lead at least to a challenge
-    # (BR-19); score (P).
-    "ip_session_rate": RuleSpec(score=0.5, floor=Decision.CHALLENGE),
-    # Signs of automated traffic (BR-12, Proposed): scores (P).
-    "missing_user_agent": RuleSpec(score=0.9),
-    "automation_user_agent": RuleSpec(score=0.9),
-    "missing_browser_headers": RuleSpec(score=0.4),
-    "webdriver": RuleSpec(score=0.9),
-    "rejected_signal_batches": RuleSpec(score=0.3),
-    # Decided outcomes, no score: a pending check is never skipped (BR-10, BR-13), and used-up
-    # attempts block the session (BR-18).
-    "challenge_pending": RuleSpec(score=0.0, floor=Decision.CHALLENGE),
-    "challenge_attempts_exhausted": RuleSpec(score=0.0, floor=Decision.BLOCK),
+    "webdriver": RuleSpec(0.6, ALL_STAGES),
+    "bot_ua": RuleSpec(0.5, ALL_STAGES),
+    "no_accept_language": RuleSpec(0.2, ALL_STAGES),
+    "rate": RuleSpec(0.3, ALL_STAGES),
+    "low_activity": RuleSpec(0.25, ALL_STAGES),
+    "no_moves_before_click": RuleSpec(0.4, CHECKBOX),
+    "too_straight": RuleSpec(0.3, AFTER_CHECKBOX),
+    "constant_speed": RuleSpec(0.2, AFTER_CHECKBOX),
+    "too_fast_page": RuleSpec(0.3, CHECKBOX),
+    # Not in the MVP table: a session waiting for its check cannot skip it by reloading the
+    # page, because a new initial assessment never lets it through (BR-10, BR-13). The checkbox
+    # and the CAPTCHA are what move it on.
+    "challenge_pending": RuleSpec(0.0, frozenset({AssessmentStage.INITIAL}), Decision.CHALLENGE),
 }
 
-
-@dataclass(frozen=True, slots=True)
-class RateLimits:
-    """New sessions allowed before the rate rule fires (BR-19, decided values as defaults).
-
-    The windows they are counted in belong to the service, which does the counting. Both come
-    from settings (``CURSORA_RISK_*``) because they are tuned on real traffic.
-    """
-
-    ip_sessions_max: int = 4
-    network_sessions_max: int = 100
-
-
-# A session has 5 CAPTCHA attempts (BR-18, decided). A constant, not an admin setting (BR-28).
-MAX_CHALLENGE_ATTEMPTS = 5
-
-# Case-insensitive substrings of the User-Agent of HTTP libraries, headless browsers and
-# scrapers (P).
-AUTOMATION_USER_AGENT_MARKERS = (
-    "headlesschrome",
-    "phantomjs",
-    "python-requests",
-    "python-httpx",
-    "aiohttp",
-    "curl/",
-    "wget",
-    "go-http-client",
-    "node-fetch",
-    "axios",
-    "okhttp",
-    "scrapy",
+BOT_USER_AGENT = re.compile(
+    r"headless|bot|crawl|spider|curl|python|selenium|playwright|puppeteer|phantom", re.IGNORECASE
 )
+# More than this many assessments from one IP hash within RATE_WINDOW_S fire the rate rule.
+RATE_MAX_ASSESSMENTS = 20
+RATE_WINDOW_S = 60
+LOW_ACTIVITY_MOVES = 5
+# too_straight and constant_speed need this many moves to mean anything.
+STEADY_MIN_MOVES = 10
+STRAIGHTNESS_MAX = 0.98
+SPEED_CV_MIN = 0.1
+FAST_PAGE_MS = 1000
 
-# Headers every mainstream browser sends with a fetch request, lower-case (P).
-BROWSER_HEADERS = frozenset({"accept-language", "sec-fetch-mode"})
 
-
-def missing_browser_headers(header_names: Iterable[str]) -> frozenset[str]:
-    """The ``BROWSER_HEADERS`` that are not among ``header_names`` (any case)."""
-    return BROWSER_HEADERS - {name.lower() for name in header_names}
-
-
-def _hit(rule: str) -> RuleHit:
+def _hit(rule: str, inputs: RiskInputs) -> RuleHit | None:
+    """The hit of a rule whose condition holds, if the rule applies at the inputs' stage."""
     spec = RULES[rule]
-    return RuleHit(rule=rule, score=spec.score, floor=spec.floor)
-
-
-def ip_session_rate(limits: RateLimits) -> Rule:
-    """More new sessions from the client IP or its network than ``limits`` allow."""
-
-    def rule(inputs: RiskInputs) -> RuleHit | None:
-        if (
-            inputs.sessions_from_ip > limits.ip_sessions_max
-            or inputs.sessions_from_network > limits.network_sessions_max
-        ):
-            return _hit("ip_session_rate")
+    if inputs.stage not in spec.stages:
         return None
-
-    return rule
-
-
-def missing_user_agent(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.user_agent is None or not inputs.user_agent.strip():
-        return _hit("missing_user_agent")
-    return None
+    return RuleHit(rule=rule, weight=spec.weight, floor=spec.floor)
 
 
-def automation_user_agent(inputs: RiskInputs) -> RuleHit | None:
-    user_agent = (inputs.user_agent or "").lower()
-    if any(marker in user_agent for marker in AUTOMATION_USER_AGENT_MARKERS):
-        return _hit("automation_user_agent")
-    return None
-
-
-def browser_headers_missing(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.missing_browser_headers:
-        return _hit("missing_browser_headers")
-    return None
+def _feature(inputs: RiskInputs, name: str) -> float | None:
+    """A behavioural feature, None while features cannot be computed (missing ones are 0)."""
+    return None if inputs.features is None else inputs.features.get(name, 0.0)
 
 
 def webdriver(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.webdriver:
-        return _hit("webdriver")
+    return _hit("webdriver", inputs) if inputs.webdriver else None
+
+
+def bot_ua(inputs: RiskInputs) -> RuleHit | None:
+    user_agent = (inputs.user_agent or "").strip()
+    if not user_agent or BOT_USER_AGENT.search(user_agent):
+        return _hit("bot_ua", inputs)
     return None
 
 
-def rejected_signal_batches(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.rejected_signal_batches >= 1:
-        return _hit("rejected_signal_batches")
+def no_accept_language(inputs: RiskInputs) -> RuleHit | None:
+    return _hit("no_accept_language", inputs) if not inputs.accept_language else None
+
+
+def rate(inputs: RiskInputs) -> RuleHit | None:
+    if inputs.assessments_from_ip > RATE_MAX_ASSESSMENTS:
+        return _hit("rate", inputs)
+    return None
+
+
+def low_activity(inputs: RiskInputs) -> RuleHit | None:
+    moves = _feature(inputs, "n_moves")
+    if moves is not None and moves < LOW_ACTIVITY_MOVES:
+        return _hit("low_activity", inputs)
+    return None
+
+
+def no_moves_before_click(inputs: RiskInputs) -> RuleHit | None:
+    moves, clicks = _feature(inputs, "n_moves"), _feature(inputs, "n_clicks")
+    if moves is not None and clicks is not None and moves == 0 and clicks > 0:
+        return _hit("no_moves_before_click", inputs)
+    return None
+
+
+def _steady(inputs: RiskInputs) -> bool:
+    moves = _feature(inputs, "n_moves")
+    return moves is not None and moves >= STEADY_MIN_MOVES
+
+
+def too_straight(inputs: RiskInputs) -> RuleHit | None:
+    straightness = _feature(inputs, "straightness")
+    if _steady(inputs) and straightness is not None and straightness > STRAIGHTNESS_MAX:
+        return _hit("too_straight", inputs)
+    return None
+
+
+def constant_speed(inputs: RiskInputs) -> RuleHit | None:
+    speed_cv = _feature(inputs, "speed_cv")
+    if _steady(inputs) and speed_cv is not None and speed_cv < SPEED_CV_MIN:
+        return _hit("constant_speed", inputs)
+    return None
+
+
+def too_fast_page(inputs: RiskInputs) -> RuleHit | None:
+    duration = _feature(inputs, "duration_ms")
+    if duration is not None and duration < FAST_PAGE_MS:
+        return _hit("too_fast_page", inputs)
     return None
 
 
 def challenge_pending(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.challenge_pending:
-        return _hit("challenge_pending")
-    return None
+    return _hit("challenge_pending", inputs) if inputs.challenge_pending else None
 
 
-def challenge_attempts_exhausted(inputs: RiskInputs) -> RuleHit | None:
-    if inputs.failed_challenge_attempts >= MAX_CHALLENGE_ATTEMPTS:
-        return _hit("challenge_attempts_exhausted")
-    return None
-
-
-def default_rules(limits: RateLimits | None = None) -> tuple[Rule, ...]:
-    """Every v0 rule, the rate rule with ``limits`` (the decided values by default)."""
+def default_rules() -> tuple[Rule, ...]:
+    """Every rule of the MVP rule set."""
     return (
-        ip_session_rate(limits or RateLimits()),
-        missing_user_agent,
-        automation_user_agent,
-        browser_headers_missing,
         webdriver,
-        rejected_signal_batches,
+        bot_ua,
+        no_accept_language,
+        rate,
+        low_activity,
+        no_moves_before_click,
+        too_straight,
+        constant_speed,
+        too_fast_page,
         challenge_pending,
-        challenge_attempts_exhausted,
     )

@@ -1,7 +1,7 @@
-"""The Risk Engine's decisions and their order.
+"""The Risk Engine's decisions and assessment stages.
 
-A module of its own, imported by the evaluator, the rules and the sensitivity mapping alike, so
-none of them has to import another just for the enum.
+A module of its own, imported by the evaluator, the rules, the sensitivity mapping and the ORM
+model alike, so none of them has to import another just for the enums.
 """
 
 from enum import StrEnum
@@ -11,6 +11,14 @@ class Decision(StrEnum):
     ALLOW = "allow"
     CHALLENGE = "challenge"
     BLOCK = "block"
+
+
+class AssessmentStage(StrEnum):
+    """The point of the visitor flow at which an assessment was made (MVP decisions, section 5)."""
+
+    INITIAL = "initial"
+    CHECKBOX = "checkbox"
+    CHALLENGE = "challenge"
 
 
 # From the most lenient to the strictest.

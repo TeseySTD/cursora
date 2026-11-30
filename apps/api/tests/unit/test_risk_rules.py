@@ -1,147 +1,182 @@
-"""Each v0 risk rule on its own: fires, or does not."""
+"""Each risk rule on its own (MVP decisions, section 5): fires, at which stages, or not."""
 
 from dataclasses import replace
 
 import pytest
 
-from cursora_api.modules.risk.decision import Decision
+from cursora_api.modules.risk.decision import AssessmentStage, Decision
 from cursora_api.modules.risk.evaluator import RiskInputs, Rule
 from cursora_api.modules.risk.rules import (
-    MAX_CHALLENGE_ATTEMPTS,
     RULES,
-    RateLimits,
-    automation_user_agent,
-    browser_headers_missing,
-    challenge_attempts_exhausted,
+    bot_ua,
     challenge_pending,
-    ip_session_rate,
-    missing_browser_headers,
-    missing_user_agent,
-    rejected_signal_batches,
+    constant_speed,
+    default_rules,
+    low_activity,
+    no_accept_language,
+    no_moves_before_click,
+    rate,
+    too_fast_page,
+    too_straight,
     webdriver,
 )
 
+INITIAL, CHECKBOX, CHALLENGE = AssessmentStage
 BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/142.0.0.0 Safari/537.36"
 )
-# A first session from a normal browser: no rule fires.
+# A visitor who moved around the page like a person.
+HUMAN_FEATURES = {
+    "duration_ms": 8000.0,
+    "n_moves": 60.0,
+    "n_clicks": 1.0,
+    "straightness": 0.7,
+    "speed_cv": 0.8,
+}
 CLEAN = RiskInputs(
-    challenge_pending=False,
+    stage=CHECKBOX,
     user_agent=BROWSER_UA,
-    missing_browser_headers=frozenset(),
-    sessions_from_ip=1,
-    sessions_from_network=1,
+    accept_language="uk-UA,uk;q=0.9",
+    assessments_from_ip=1,
     webdriver=False,
-    rejected_signal_batches=0,
+    features=HUMAN_FEATURES,
 )
-RATE = ip_session_rate(RateLimits(ip_sessions_max=4, network_sessions_max=100))
 
 
 def _fires(rule: Rule, inputs: RiskInputs, name: str) -> None:
     hit = rule(inputs)
     assert hit is not None
-    assert hit.rule == name
-    assert (hit.score, hit.floor) == (RULES[name].score, RULES[name].floor)
+    assert (hit.rule, hit.weight, hit.floor) == (name, RULES[name].weight, RULES[name].floor)
 
 
-@pytest.mark.parametrize(
-    "rule",
-    [
-        RATE,
-        missing_user_agent,
-        automation_user_agent,
-        browser_headers_missing,
-        webdriver,
-        rejected_signal_batches,
-        challenge_pending,
-        challenge_attempts_exhausted,
-    ],
-)
-def test_no_rule_fires_for_a_clean_session(rule: Rule) -> None:
-    assert rule(CLEAN) is None
+def _with_features(**features: float) -> RiskInputs:
+    return replace(CLEAN, features={**HUMAN_FEATURES, **features})
 
 
-def test_every_rule_score_is_a_probability() -> None:
-    assert all(0.0 <= spec.score <= 1.0 for spec in RULES.values())
+@pytest.mark.parametrize("rule", default_rules())
+@pytest.mark.parametrize("stage", list(AssessmentStage))
+def test_no_rule_fires_for_a_human_visitor(rule: Rule, stage: AssessmentStage) -> None:
+    assert rule(replace(CLEAN, stage=stage)) is None
 
 
-@pytest.mark.parametrize(
-    ("from_ip", "from_network", "fires"),
-    [(4, 100, False), (5, 1, True), (1, 101, True), (5, 101, True)],
-    ids=["at-limits", "fifth-from-ip", "101st-from-network", "both"],
-)
-def test_ip_session_rate(from_ip: int, from_network: int, fires: bool) -> None:
-    inputs = replace(CLEAN, sessions_from_ip=from_ip, sessions_from_network=from_network)
-
-    if fires:
-        _fires(RATE, inputs, "ip_session_rate")
-        assert RULES["ip_session_rate"].floor is Decision.CHALLENGE
-    else:
-        assert RATE(inputs) is None
-
-
-def test_ip_session_rate_uses_the_configured_limits() -> None:
-    strict = ip_session_rate(RateLimits(ip_sessions_max=1, network_sessions_max=100))
-
-    _fires(strict, replace(CLEAN, sessions_from_ip=2), "ip_session_rate")
-
-
-@pytest.mark.parametrize("user_agent", [None, "", "   "], ids=["absent", "empty", "blank"])
-def test_missing_user_agent(user_agent: str | None) -> None:
-    _fires(missing_user_agent, replace(CLEAN, user_agent=user_agent), "missing_user_agent")
-
-
-@pytest.mark.parametrize(
-    "user_agent",
-    [
-        "python-requests/2.32.3",
-        "Python-Requests/2.32.3",
-        "curl/8.7.1",
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/142.0.0.0",
-        "Scrapy/2.13 (+https://scrapy.org)",
-    ],
-)
-def test_automation_user_agent(user_agent: str) -> None:
-    _fires(automation_user_agent, replace(CLEAN, user_agent=user_agent), "automation_user_agent")
-
-
-def test_automation_user_agent_ignores_a_missing_user_agent() -> None:
-    # That case is missing_user_agent's.
-    assert automation_user_agent(replace(CLEAN, user_agent=None)) is None
-
-
-def test_missing_browser_headers_helper_ignores_case() -> None:
-    assert missing_browser_headers(["Accept-Language", "SEC-FETCH-MODE", "Accept"]) == frozenset()
-    assert missing_browser_headers(["accept-language"]) == {"sec-fetch-mode"}
-    assert missing_browser_headers([]) == {"accept-language", "sec-fetch-mode"}
-
-
-def test_browser_headers_missing() -> None:
-    inputs = replace(CLEAN, missing_browser_headers=frozenset({"accept-language"}))
-
-    _fires(browser_headers_missing, inputs, "missing_browser_headers")
+def test_decided_weights() -> None:
+    weights = {name: spec.weight for name, spec in RULES.items()}
+    assert weights == {
+        "webdriver": 0.6,
+        "bot_ua": 0.5,
+        "no_accept_language": 0.2,
+        "rate": 0.3,
+        "low_activity": 0.25,
+        "no_moves_before_click": 0.4,
+        "too_straight": 0.3,
+        "constant_speed": 0.2,
+        "too_fast_page": 0.3,
+        "challenge_pending": 0.0,
+    }
 
 
 def test_webdriver() -> None:
     _fires(webdriver, replace(CLEAN, webdriver=True), "webdriver")
 
 
-@pytest.mark.parametrize("rejected", [1, 7])
-def test_rejected_signal_batches(rejected: int) -> None:
-    inputs = replace(CLEAN, rejected_signal_batches=rejected)
+@pytest.mark.parametrize(
+    "user_agent",
+    [
+        None,
+        "",
+        "  ",
+        "python-requests/2.32.3",
+        "curl/8.7.1",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/142.0.0.0",
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 Playwright",
+    ],
+)
+def test_bot_ua(user_agent: str | None) -> None:
+    _fires(bot_ua, replace(CLEAN, user_agent=user_agent), "bot_ua")
 
-    _fires(rejected_signal_batches, inputs, "rejected_signal_batches")
+
+@pytest.mark.parametrize("accept_language", [None, ""])
+def test_no_accept_language(accept_language: str | None) -> None:
+    _fires(
+        no_accept_language, replace(CLEAN, accept_language=accept_language), "no_accept_language"
+    )
 
 
-def test_challenge_pending() -> None:
-    _fires(challenge_pending, replace(CLEAN, challenge_pending=True), "challenge_pending")
+@pytest.mark.parametrize(("assessments", "fires"), [(20, False), (21, True)])
+def test_rate(assessments: int, fires: bool) -> None:
+    inputs = replace(CLEAN, assessments_from_ip=assessments)
+
+    if fires:
+        _fires(rate, inputs, "rate")
+    else:
+        assert rate(inputs) is None
 
 
-def test_challenge_attempts_exhausted() -> None:
-    assert MAX_CHALLENGE_ATTEMPTS == 5
-    below = replace(CLEAN, failed_challenge_attempts=MAX_CHALLENGE_ATTEMPTS - 1)
-    at = replace(CLEAN, failed_challenge_attempts=MAX_CHALLENGE_ATTEMPTS)
+@pytest.mark.parametrize(("moves", "fires"), [(4, True), (5, False)])
+def test_low_activity(moves: float, fires: bool) -> None:
+    inputs = _with_features(n_moves=moves)
 
-    assert challenge_attempts_exhausted(below) is None
-    _fires(challenge_attempts_exhausted, at, "challenge_attempts_exhausted")
+    if fires:
+        _fires(low_activity, inputs, "low_activity")
+    else:
+        assert low_activity(inputs) is None
+
+
+def test_no_moves_before_click_only_at_the_checkbox() -> None:
+    inputs = _with_features(n_moves=0, n_clicks=1)
+
+    _fires(no_moves_before_click, inputs, "no_moves_before_click")
+    assert no_moves_before_click(replace(inputs, stage=INITIAL)) is None
+    assert no_moves_before_click(_with_features(n_moves=0, n_clicks=0)) is None
+
+
+@pytest.mark.parametrize("stage", [CHECKBOX, CHALLENGE])
+def test_too_straight_after_the_checkbox(stage: AssessmentStage) -> None:
+    inputs = replace(_with_features(n_moves=10, straightness=0.99), stage=stage)
+
+    _fires(too_straight, inputs, "too_straight")
+    assert too_straight(replace(inputs, stage=INITIAL)) is None
+    # Too few moves to tell.
+    assert too_straight(replace(_with_features(n_moves=9, straightness=0.99), stage=stage)) is None
+
+
+@pytest.mark.parametrize("stage", [CHECKBOX, CHALLENGE])
+def test_constant_speed_after_the_checkbox(stage: AssessmentStage) -> None:
+    inputs = replace(_with_features(n_moves=10, speed_cv=0.05), stage=stage)
+
+    _fires(constant_speed, inputs, "constant_speed")
+    assert constant_speed(replace(inputs, stage=INITIAL)) is None
+    assert constant_speed(replace(_with_features(n_moves=9, speed_cv=0.05), stage=stage)) is None
+
+
+def test_too_fast_page_only_at_the_checkbox() -> None:
+    inputs = _with_features(duration_ms=999)
+
+    _fires(too_fast_page, inputs, "too_fast_page")
+    assert too_fast_page(replace(inputs, stage=CHALLENGE)) is None
+    assert too_fast_page(_with_features(duration_ms=1000)) is None
+
+
+def test_behavioural_rules_stay_silent_without_features() -> None:
+    inputs = replace(CLEAN, features=None)
+
+    for rule in (low_activity, no_moves_before_click, too_straight, constant_speed, too_fast_page):
+        assert rule(inputs) is None
+
+
+def test_missing_feature_counts_as_zero() -> None:
+    inputs = replace(CLEAN, features={})
+
+    _fires(low_activity, inputs, "low_activity")
+    _fires(too_fast_page, inputs, "too_fast_page")
+
+
+def test_challenge_pending_floors_only_the_initial_stage() -> None:
+    inputs = replace(CLEAN, stage=INITIAL, challenge_pending=True)
+
+    _fires(challenge_pending, inputs, "challenge_pending")
+    assert RULES["challenge_pending"].floor is Decision.CHALLENGE
+    # The checkbox is how a pending session moves on.
+    assert challenge_pending(replace(inputs, stage=CHECKBOX)) is None

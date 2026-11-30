@@ -1,35 +1,12 @@
 """Persistence layer of the sessions module: database access via SQLAlchemy sessions."""
 
 from datetime import datetime
-from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
+from typing import Any
 
-from sqlalchemy import ColumnElement, Select, exists, func, literal, select, update
-from sqlalchemy.dialects.postgresql import CIDR
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
-
-# A client IP, or the network around it.
-type IpSource = IPv4Address | IPv6Address | IPv4Network | IPv6Network
-
-
-def count_sessions_since_query(source: IpSource, since: datetime) -> Select[int]:
-    """How many sessions were created from ``source`` after ``since``.
-
-    An address matches by equality, a network by ``<<`` (contained in). Both are range scans on
-    ``ix_widget_sessions_client_ip_created_at``: Postgres turns ``<<`` on a B-tree over inet
-    into a range of addresses.
-    """
-    match: ColumnElement[bool]
-    if isinstance(source, IPv4Network | IPv6Network):
-        match = WidgetSession.client_ip.op("<<", is_comparison=True)(literal(source, CIDR))
-    else:
-        match = WidgetSession.client_ip == source
-    return (
-        select(func.count())
-        .select_from(WidgetSession)
-        .where(match, WidgetSession.created_at > since)
-    )
 
 
 class SessionRepository:
@@ -54,14 +31,15 @@ class SessionRepository:
         from_state: SessionState,
         to_state: SessionState,
         expires_at: datetime,
+        verified_at: datetime | None,
     ) -> WidgetSession | None:
-        """Set the state and expiry if the session is still in ``from_state``, in one
-        conditional UPDATE. Returns the updated session, or None if it was not in that state
-        (another request changed it first) or does not exist."""
+        """Set the state, expiry and verification time if the session is still in
+        ``from_state``, in one conditional UPDATE. Returns the updated session, or None if it was
+        not in that state (another request changed it first) or does not exist."""
         updated = await self._db.scalar(
             update(WidgetSession)
             .where(WidgetSession.id == session_id, WidgetSession.state == from_state)
-            .values(state=to_state, expires_at=expires_at)
+            .values(state=to_state, expires_at=expires_at, verified_at=verified_at)
             .returning(WidgetSession)
             # Only the row the database returns updates the copy this database session holds:
             # SQLAlchemy's default would apply the WHERE to that copy in Python and could mark
@@ -71,9 +49,22 @@ class SessionRepository:
         await self._db.commit()
         return updated
 
-    async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
-        count = await self._db.scalar(count_sessions_since_query(source, since))
-        return count or 0
+    async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
+        result = await self._db.scalars(
+            select(WidgetSession.id).where(
+                WidgetSession.ip_hash == ip_hash, WidgetSession.expires_at > live_after
+            )
+        )
+        return list(result)
+
+    async def signals_of(self, session_id: str) -> list[dict[str, Any]]:
+        """Every stored signal of the session, batch by batch in the order received."""
+        payloads = await self._db.scalars(
+            select(SignalBatch.payload)
+            .where(SignalBatch.session_id == session_id)
+            .order_by(SignalBatch.received_at, SignalBatch.id)
+        )
+        return [signal for payload in payloads for signal in payload.get("signals", [])]
 
     async def reported_webdriver(self, session_id: str) -> bool:
         """Whether any stored ``env`` signal of the session had ``webdriver: true``."""

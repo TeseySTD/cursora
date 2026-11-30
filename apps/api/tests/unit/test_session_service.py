@@ -1,12 +1,16 @@
 import re
 from datetime import UTC, datetime, timedelta
-from ipaddress import IPv4Address, IPv6Address
 
 import pytest
 from support.sessions import FakeClock, InMemorySessionRepository
 from support.tenant import InMemorySiteRepository
 
-from cursora_api.modules.sessions.models import SESSION_ID_MAX_LENGTH, SessionState, WidgetSession
+from cursora_api.modules.sessions.models import (
+    SESSION_ID_MAX_LENGTH,
+    USER_AGENT_MAX_LENGTH,
+    SessionState,
+    WidgetSession,
+)
 from cursora_api.modules.sessions.service import (
     SessionInvalidError,
     SessionService,
@@ -148,33 +152,34 @@ async def test_unknown_id_is_ignored(
     assert list(repository.rows) == [session.id]
 
 
-async def test_new_session_records_the_client_ip(service: SessionService, site: Site) -> None:
-    session, _ = await service.get_or_create(
-        None, site.site_key, client_ip=IPv4Address("198.51.100.7")
-    )
-
-    assert session.client_ip == IPv4Address("198.51.100.7")
-
-
-async def test_reused_session_keeps_the_ip_it_was_created_from(
+async def test_new_session_is_bound_to_the_ip_hash_and_user_agent(
     service: SessionService, site: Site
 ) -> None:
     session, _ = await service.get_or_create(
-        None, site.site_key, client_ip=IPv4Address("198.51.100.7")
+        None, site.site_key, ip_hash="a" * 64, user_agent="Mozilla/5.0"
     )
 
-    reused, created = await service.get_or_create(
-        session.id, site.site_key, client_ip=IPv6Address("2001:db8::1")
-    )
+    assert session.ip_hash == "a" * 64
+    assert session.user_agent == "Mozilla/5.0"
+    assert session.failed_attempts == 0
+    assert session.verified_at is None
+
+
+async def test_long_user_agent_is_cut_to_the_column(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key, user_agent="x" * 2000)
+
+    assert session.user_agent == "x" * USER_AGENT_MAX_LENGTH
+
+
+async def test_reused_session_keeps_what_it_was_opened_with(
+    service: SessionService, site: Site
+) -> None:
+    session, _ = await service.get_or_create(None, site.site_key, ip_hash="a" * 64)
+
+    reused, created = await service.get_or_create(session.id, site.site_key, ip_hash="b" * 64)
 
     assert not created
-    assert reused.client_ip == IPv4Address("198.51.100.7")
-
-
-async def test_session_without_a_client_ip(service: SessionService, site: Site) -> None:
-    session, _ = await service.get_or_create(None, site.site_key)
-
-    assert session.client_ip is None
+    assert reused.ip_hash == "a" * 64
 
 
 async def test_require_live_session(service: SessionService, clock: FakeClock, site: Site) -> None:
@@ -197,6 +202,21 @@ async def test_transition_sets_state_and_expiry(service: SessionService, site: S
 
     assert moved.state is SessionState.BLOCKED
     assert moved.expires_at == block_end
+    assert moved.verified_at is None
+
+
+async def test_transition_to_verified_records_the_time(
+    service: SessionService, clock: FakeClock, site: Site
+) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+    clock.advance(timedelta(seconds=4))
+
+    moved = await service.transition(
+        session, to=SessionState.VERIFIED, expires_at=session.expires_at
+    )
+
+    assert moved.state is SessionState.VERIFIED
+    assert moved.verified_at == NOW + timedelta(seconds=4)
 
 
 async def test_stale_transition_does_not_overwrite_a_block(
