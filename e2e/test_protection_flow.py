@@ -1,25 +1,36 @@
-import math
+﻿import math
 import random
 import re
 import time
 from playwright.sync_api import BrowserContext, Page
 
-# --- CONFIG: update after merging the PR from @geturasshere and @yelyzaaveta ---
+# --- CONFIG: update after merging PRs from @geturasshere and @yelyzaaveta ---
+# TODO(team): aligns with current sprint Nginx /gate/check (204/401/403) + /protected/ MVP flow;
+# re-target to token-verified action (e.g. form POST) once ADR 0002 lands.
 PUBLIC_PATH = "/"
 PROTECTED_PATH = "/protected/"
-CHALLENGE_URL_PART = "challenge"  # part of the URL after a 401 redirect
-BLOCKED_URL_PART = "block"        # part of the URL after 403
+CHALLENGE_URL_PART = "challenge"  # URL fragment after 401 redirect
+BLOCKED_URL_PART = "block"        # URL fragment after 403 redirect
 
-# Widget and page selectors (clarify with @yelyzaaveta and @geturasshere)
-CHALLENGE_UI_SELECTOR = "[data-state='checkbox'], [data-state='captcha'], canvas"
-BLOCK_STATE_SELECTOR = "[data-state='block']"
-BLOCK_TEXT_PATTERN = re.compile(r"blocked|заблоковано|403", re.IGNORECASE)
-PROTECTED_CONTENT_SELECTOR = "body"  # after merging the demo site, replace with "main, h1"
-
+# Scope selectors to the widget host or block page to prevent false positives
+WIDGET_HOST_SELECTOR = "#cursora-widget, [data-cursora-widget]"
+CHALLENGE_UI_SELECTOR = (
+    f"{WIDGET_HOST_SELECTOR} [data-state='checkbox'], "
+    f"{WIDGET_HOST_SELECTOR} [data-state='captcha'], "
+    f"{WIDGET_HOST_SELECTOR} canvas"
+)
+BLOCK_STATE_SELECTOR = (
+    f"{WIDGET_HOST_SELECTOR} [data-state='block'], [data-cursora-block]"
+)
+BLOCK_HEADING_PATTERN = re.compile(
+    r"^(access\s+denied|blocked|заблоковано|403(\s+forbidden)?)$", re.IGNORECASE
+)
+PROTECTED_CONTENT_SELECTOR = "body"  # update to "main, h1" once demo site lands
+# ---------------------------------------------------------------------------
 
 
 def simulate_human_behavior(page: Page) -> None:
-    """Simulates non-linear mouse movement, including micro-pauses and scrolling."""
+    """Emulate a non-linear human mouse trajectory with micro-pauses and scrolling."""
     start_x, start_y = 180.0, 220.0
     end_x, end_y = 740.0, 490.0
     steps = 35
@@ -43,15 +54,32 @@ def simulate_human_behavior(page: Page) -> None:
 
 
 def simulate_bot_behavior(page: Page) -> None:
-    """Simulates a bot: instantaneous movement along a perfectly straight line, without pauses."""
+    """Emulate an automated bot moving in an instant straight line without pauses."""
     page.mouse.move(100, 100)
     page.mouse.move(600, 600, steps=5)
+
+
+def _is_challenged_or_blocked(page: Page, status: int) -> bool:
+    """Verify the request was intercepted with a 401 challenge or 403 block."""
+    current_url = page.url.lower()
+    is_denial_status = status in (401, 403)
+    is_gate_redirect = (
+        CHALLENGE_URL_PART in current_url or BLOCKED_URL_PART in current_url
+    )
+    block_locator = page.locator(BLOCK_STATE_SELECTOR).or_(
+        page.get_by_role("heading", name=BLOCK_HEADING_PATTERN)
+    )
+    has_gate_ui = (
+        page.locator(CHALLENGE_UI_SELECTOR).count() > 0
+        or block_locator.count() > 0
+    )
+    return is_denial_status or is_gate_redirect or has_gate_ui
 
 
 def test_human_reaches_protected_page(
     human_context: BrowserContext, base_url: str
 ) -> None:
-    """A user visits /, generates valid signals, and ends up at /protected/."""
+    """A human visits /, generates natural signals, and reaches /protected/."""
     page = human_context.new_page()
 
     response = page.goto(f"{base_url}{PUBLIC_PATH}", wait_until="networkidle")
@@ -72,7 +100,7 @@ def test_human_reaches_protected_page(
 def test_bot_gets_challenge_or_block(
     bot_context: BrowserContext, base_url: str
 ) -> None:
-    """A bot using WebDriver with linear movements encounters a challenge or a block."""
+    """A bot with webdriver and linear mouse movements receives a challenge or block."""
     page = bot_context.new_page()
 
     page.goto(f"{base_url}{PUBLIC_PATH}", wait_until="domcontentloaded")
@@ -81,35 +109,20 @@ def test_bot_gets_challenge_or_block(
 
     protected_resp = page.goto(f"{base_url}{PROTECTED_PATH}", wait_until="domcontentloaded")
     status = protected_resp.status if protected_resp else 0
-    current_url = page.url.lower()
 
-    is_challenged_or_blocked_by_http = status in (401, 403)
-    is_redirected_to_gate = (
-        CHALLENGE_URL_PART in current_url or BLOCKED_URL_PART in current_url
-    )
-    block_locator = page.locator(BLOCK_STATE_SELECTOR).or_(
-        page.get_by_text(BLOCK_TEXT_PATTERN)
-    )
-    has_widget_gate_ui = (
-        page.locator(CHALLENGE_UI_SELECTOR).count() > 0
-        or block_locator.count() > 0
-    )
-
-    assert (
-        is_challenged_or_blocked_by_http
-        or is_redirected_to_gate
-        or has_widget_gate_ui
-    ), f"Очікувався challenge або block для бота, але отримано status={status}, url={page.url}"
+    assert _is_challenged_or_blocked(
+        page, status
+    ), f"Expected challenge or block for bot, got status={status}, url={page.url}"
 
 
 def test_bot_direct_hit_without_signals_is_stopped(
     bot_context: BrowserContext, base_url: str
 ) -> None:
-    """If a bot accesses /protected/ directly without first visiting /, it is denied access to the page."""
+    """Direct navigation to /protected/ without visiting / does not grant access."""
     page = bot_context.new_page()
     response = page.goto(f"{base_url}{PROTECTED_PATH}", wait_until="domcontentloaded")
     status = response.status if response else 0
 
-    assert (
-        status in (401, 403) or PROTECTED_PATH not in page.url
-    ), f"Очікувався 401/403 або редірект для бота без сигналів, але отримано status={status}, url={page.url}"
+    assert _is_challenged_or_blocked(
+        page, status
+    ), f"Expected 401/403 or gate redirect for bot without signals, got status={status}, url={page.url}"
