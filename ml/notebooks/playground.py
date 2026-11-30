@@ -6,9 +6,42 @@ app = marimo.App(width="medium")
 
 @app.cell
 def _():
+    import marimo as mo
+
+    return (mo,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    # Pointer behaviour playground
+
+    An exploration of human sessions from
+    [CaptchaSolve30k](https://huggingface.co/datasets/Capycap-AI/CaptchaSolve30k) and a first
+    anomaly-detection baseline, scored against synthetic bots.
+
+    This notebook is for looking around. The model ladder and the official metrics live in
+    `cursora_ml.evaluation.evaluate`.
+    """)
+    return
+
+
+@app.cell
+def _():
     import polars as pl
 
     return (pl,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 1. Data
+
+    The human training split, pinned to one dataset commit. The first run downloads it into
+    `ml/data/` (git-ignored).
+    """)
+    return
 
 
 @app.cell
@@ -29,6 +62,17 @@ def _(pl):
     df = pl.read_ndjson(path)
     df
     return (df,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 2. Raw input stream
+
+    The dataset card describes `inputStream` as 9 bytes per sample. The check below counts what is
+    actually stored. The features in this notebook use `tickInputs`, not this stream.
+    """)
+    return
 
 
 @app.cell
@@ -67,56 +111,56 @@ def _(base64, df, pl):
     return
 
 
-@app.cell
-def _(np, pl):
-    TICK_HZ = 240  # README: physics ticks at 240 Hz; tick i happens at i / 240 s
-    # TODO(team): choose the observation window the widget will collect.
-    WINDOW_TICKS = 720  # 3 s, provisional
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 3. Features
 
-    # Exploration only: features that feed a real model move to packages/features (no skew).
+    `cursora_features.trajectory_features` is the same function the evaluation script uses. It
+    resamples each trajectory to a common rate, so the 240 Hz human recordings and the 60 Hz bots
+    are comparable. The window starts at the first pointer movement. Sessions that never move or
+    end before the window does are excluded and counted.
+
+    | Feature | Meaning |
+    | --- | --- |
+    | `speed_mean`, `speed_std`, `speed_max` | pointer speed, in grid units per second |
+    | `accel_mean` | mean absolute change of speed per second |
+    | `pause_frac` | share of resampled steps with almost no movement |
+    """)
+    return
+
+
+@app.cell
+def _(pl):
+    from cursora_features import TRAJECTORY_FEATURES, trajectory_features
+    from cursora_features.trajectory import WINDOW_S
+    from cursora_ml.evaluation.data import BOT_TICK_HZ, HUMAN_TICK_HZ
+
+    # TODO(team): choose the observation window the widget will collect.
+    WINDOW_TICKS = round(WINDOW_S * HUMAN_TICK_HZ)  # the shared window, in human ticks
+
     def first_movement(ticks: list[dict]) -> int | None:
         """Index of the first tick with a non-zero pointer position, if there is one."""
         return next((i for i, t in enumerate(ticks) if t["x"] or t["y"]), None)
 
-    def session_features(ticks: list[dict]) -> dict[str, float] | None:
-        """Behavioural features over a fixed window starting at the first movement.
-
-        Time comes from the tick position (240 Hz), not from `sampleIndex`, which
-        only indexes the raw input stream. Consecutive ticks can repeat a sample,
-        so keep the first tick of each distinct `sampleIndex` and use its tick time.
-        """
-        start = first_movement(ticks)
-        if start is None or len(ticks) - start < WINDOW_TICKS:
-            return None  # never moves, or too short for the window
-        win = ticks[start : start + WINDOW_TICKS]
-        first_tick = {}
-        for i, t in enumerate(win):
-            first_tick.setdefault(t["sampleIndex"], i)
-        tick_idx = np.array(sorted(first_tick.values()))
-        if len(tick_idx) < 3:
-            return None  # acceleration needs at least three distinct samples
-        xy = np.array([[win[i]["x"], win[i]["y"]] for i in tick_idx])
-
-        dt = np.diff(tick_idx) / TICK_HZ  # seconds
-        dist = np.hypot(*np.diff(xy, axis=0).T)
-        speed = dist / dt
-        accel = np.abs(np.diff(speed)) / dt[1:]
-        return {
-            "speed_mean": float(speed.mean()),
-            "speed_std": float(speed.std()),
-            "speed_max": float(speed.max()),
-            "accel_mean": float(accel.mean()),
-            "pause_frac": float((dist == 0).mean()),
-        }
-
     def featurize(frame: pl.DataFrame) -> pl.DataFrame:
-        rows = [session_features(t) for t in frame["tickInputs"].to_list()]
+        """Shared features per human session; sessions without a full window are dropped."""
+        rows = [
+            trajectory_features(t, tick_hz=HUMAN_TICK_HZ) for t in frame["tickInputs"].to_list()
+        ]
         keep = [r is not None for r in rows]
         return pl.DataFrame([r for r in rows if r is not None]).with_columns(
             frame.filter(pl.Series(keep)).select("index", "gameType", "touchscreen")
         )
 
-    return WINDOW_TICKS, featurize, first_movement
+    return (
+        BOT_TICK_HZ,
+        TRAJECTORY_FEATURES,
+        WINDOW_TICKS,
+        featurize,
+        first_movement,
+        trajectory_features,
+    )
 
 
 @app.cell
@@ -127,10 +171,28 @@ def _(df, featurize):
 
 
 @app.cell
-def _(X, pl):
+def _(X, df, mo):
+    # Excluded sessions never move, or end before the window does (DR-6).
+    mo.md(f"Human sessions: {X.height} kept, {df.height - X.height} excluded of {df.height}.")
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 4. Baseline: Isolation Forest
+
+    Fitted on human sessions only, with no labels. A lower score means a more unusual session. The
+    flagged share of humans below is measured on the same sessions the forest was fitted on.
+    """)
+    return
+
+
+@app.cell
+def _(TRAJECTORY_FEATURES, X, pl):
     from sklearn.ensemble import IsolationForest
 
-    FEATURES = ["speed_mean", "speed_std", "speed_max", "accel_mean", "pause_frac"]
+    FEATURES = list(TRAJECTORY_FEATURES)
 
     forest = IsolationForest(n_estimators=300, random_state=0).fit(X[FEATURES])
     # score_samples: lower = more anomalous. decision_function < 0 means "outlier"
@@ -140,7 +202,17 @@ def _(X, pl):
         flagged=pl.Series(forest.predict(X[FEATURES]) == -1),
     )
     scored.select("score").describe()
-    return FEATURES, IsolationForest, scored
+    return FEATURES, IsolationForest, forest, scored
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Where the flagged human sessions come from
+
+    Flag rates by game and input type, then the 20 most isolated sessions.
+    """)
+    return
 
 
 @app.cell
@@ -160,6 +232,64 @@ def _(pl, scored):
 def _(scored):
     # The 20 most isolated sessions, to eyeball.
     scored.sort("score").head(20)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 5. The same baseline on bots
+
+    300 generated bots (seed 1), scored by the forest fitted above. `flagged_rate` is the share of
+    *kept* bots that are caught; `excluded` bots are too short to get features at all. Compare the
+    rates with the flagged share of humans.
+    """)
+    return
+
+
+@app.cell
+def _(BOT_TICK_HZ, FEATURES, forest, pl, trajectory_features):
+    from cursora_ml.evaluation.data import generate_bots
+
+    # The same forest, scored on synthetic bots: how many does the baseline flag?
+    bots = generate_bots(300, seed=1)
+    bot_features = [trajectory_features(b["tickInputs"], tick_hz=BOT_TICK_HZ) for b in bots]
+    kept_bots = [(b, f) for b, f in zip(bots, bot_features, strict=True) if f is not None]
+    bot_X = pl.DataFrame([f for _, f in kept_bots])
+    bot_scored = pl.DataFrame(
+        {
+            "botType": [b["botType"] for b, _ in kept_bots],
+            "flagged": forest.predict(bot_X[FEATURES]) == -1,
+        }
+    )
+    bot_summary = (
+        pl.DataFrame({"botType": [b["botType"] for b in bots]})
+        .group_by("botType")
+        .agg(total=pl.len())
+        .join(
+            bot_scored.group_by("botType").agg(
+                kept=pl.len(),
+                flagged=pl.col("flagged").sum(),
+                flagged_rate=pl.col("flagged").mean(),
+            ),
+            on="botType",
+            how="left",
+        )
+        .with_columns(excluded=pl.col("total") - pl.col("kept").fill_null(0))
+        .sort("botType")
+    )
+    bot_summary
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 6. Mouse sessions only
+
+    Touchscreen sessions form their own human population, so the forest is refitted on mouse
+    sessions alone. The replays below use these scores.
+    """)
     return
 
 
@@ -189,11 +319,15 @@ def _(mouse_scored):
     return
 
 
-@app.cell
-def _():
-    import marimo as mo
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 7. Replays
 
-    return (mo,)
+    The most isolated mouse sessions next to typical ones, replayed in the game engine. The blue
+    bar marks the window the features come from. Replays need the CapyCap submodule.
+    """)
+    return
 
 
 @app.cell
