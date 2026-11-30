@@ -43,6 +43,12 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class SiteNotFoundError(Exception):
+    def __init__(self, site_id: int) -> None:
+        super().__init__(f"No site has id {site_id}")
+        self.site_id = site_id
+
+
 class TenantService:
     def __init__(
         self, repository: SiteRepository, *, clock: Callable[[], datetime] = utc_now
@@ -86,20 +92,17 @@ class TenantService:
     async def find_by_id(self, site_id: int) -> Site | None:
         return await self._repository.get(site_id)
 
-    # STUBS for the admin endpoints: one fixed demo site in the final shape.
-    # TODO(team): read and update real rows (T7).
-
     async def list_sites(self) -> list[SiteResponse]:
-        return [_stub_site(1)]
+        return [SiteResponse.model_validate(site) for site in await self._repository.list_all()]
 
     async def get_site(self, site_id: int) -> SiteResponse:
-        return _stub_site(site_id)
+        site = await self._repository.get(site_id)
+        if site is None:
+            raise SiteNotFoundError(site_id)
+        return SiteResponse.model_validate(site)
 
     async def set_sensitivity(self, site_id: int, sensitivity: int) -> SiteResponse:
-        return _stub_site(site_id, sensitivity)
-
-
-def _stub_site(site_id: int, sensitivity: int = SENSITIVITY_DEFAULT) -> SiteResponse:
-    return SiteResponse(
-        id=site_id, name="Demo shop", site_key="demo-site-key", sensitivity=sensitivity
-    )
+        site = await self._repository.set_sensitivity(site_id, sensitivity)
+        if site is None:
+            raise SiteNotFoundError(site_id)
+        return SiteResponse.model_validate(site)
