@@ -11,7 +11,7 @@ export const routes: RouteObject[] = [
     element: <AppLayout />,
     children: [
       { index: true, element: <SitesPage /> },
-      { path: "sites/:siteId/settings", element: <SiteSettingsPage /> },
+      { path: "sites/:siteId", element: <SiteSettingsPage /> },
       { path: "statistics", element: <StatisticsPage /> },
     ],
   },
