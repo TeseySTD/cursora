@@ -4,9 +4,15 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address, IPv6Address
+from typing import Self
 
-from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
-from cursora_api.modules.sessions.repository import SessionRepository
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# Re-exported: the risk module reads a session's state without importing sessions models.
+from cursora_api.modules.sessions.models import SessionState as SessionState
+from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
+from cursora_api.modules.sessions.repository import IpSource, SessionRepository
 from cursora_api.modules.sessions.schemas import SignalBatchIn
 from cursora_api.modules.tenant.service import TenantService
 
@@ -53,14 +59,24 @@ class SessionService:
         self._ttl = ttl
         self._clock = clock
 
+    @classmethod
+    def for_db(cls, db: AsyncSession, *, ttl: timedelta) -> Self:
+        """The service on a request's database session, for other modules' dependencies."""
+        return cls(SessionRepository(db), TenantService.for_db(db), ttl=ttl)
+
     async def get_or_create(
-        self, session_id: str | None, site_key: str
+        self,
+        session_id: str | None,
+        site_key: str,
+        *,
+        client_ip: IPv4Address | IPv6Address | None = None,
     ) -> tuple[WidgetSession, bool]:
         """Return ``(session, created)`` for the id from the visitor's cookie on the given site.
 
         A live session of the same site is returned unchanged, state included. A missing,
         unknown or expired id, or a session of another site, is ignored and a new session in
-        state ``new`` is created with a fresh id (BR-3, BR-4).
+        state ``new`` is created with a fresh id (BR-3, BR-4). A new session records
+        ``client_ip``, the only place the full address is kept (BR-44).
 
         Raises ``SiteNotFoundError`` if no site has ``site_key``.
 
@@ -83,9 +99,18 @@ class SessionService:
             created_at=now,
             expires_at=now + self._ttl,
             rejected_signal_batches=0,
+            client_ip=client_ip,
         )
         await self._repository.add(session)
         return session, True
+
+    async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
+        """Sessions of any site created from a client IP or network after ``since`` (BR-19)."""
+        return await self._repository.count_sessions_since(source, since)
+
+    async def reported_webdriver(self, session_id: str) -> bool:
+        """Whether the widget reported ``navigator.webdriver`` as true for the session."""
+        return await self._repository.reported_webdriver(session_id)
 
 
 @dataclass(frozen=True, slots=True)

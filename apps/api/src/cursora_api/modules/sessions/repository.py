@@ -1,11 +1,35 @@
 """Persistence layer of the sessions module: database access via SQLAlchemy sessions."""
 
 from datetime import datetime
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, Select, exists, func, literal, select, update
+from sqlalchemy.dialects.postgresql import CIDR
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
+
+# A client IP, or the network around it.
+type IpSource = IPv4Address | IPv6Address | IPv4Network | IPv6Network
+
+
+def count_sessions_since_query(source: IpSource, since: datetime) -> Select[int]:
+    """How many sessions were created from ``source`` after ``since``.
+
+    An address matches by equality, a network by ``<<`` (contained in). Both are range scans on
+    ``ix_widget_sessions_client_ip_created_at``: Postgres turns ``<<`` on a B-tree over inet
+    into a range of addresses.
+    """
+    match: ColumnElement[bool]
+    if isinstance(source, IPv4Network | IPv6Network):
+        match = WidgetSession.client_ip.op("<<", is_comparison=True)(literal(source, CIDR))
+    else:
+        match = WidgetSession.client_ip == source
+    return (
+        select(func.count())
+        .select_from(WidgetSession)
+        .where(match, WidgetSession.created_at > since)
+    )
 
 
 class SessionRepository:
@@ -20,6 +44,24 @@ class SessionRepository:
     async def add(self, session: WidgetSession) -> None:
         self._db.add(session)
         await self._db.commit()
+
+    async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
+        count = await self._db.scalar(count_sessions_since_query(source, since))
+        return count or 0
+
+    async def reported_webdriver(self, session_id: str) -> bool:
+        """Whether any stored ``env`` signal of the session had ``webdriver: true``."""
+        # JSONB containment: matches an env signal anywhere in any batch of the session.
+        env_with_webdriver = [{"type": "env", "webdriver": True}]
+        found = await self._db.scalar(
+            select(
+                exists().where(
+                    SignalBatch.session_id == session_id,
+                    SignalBatch.payload["signals"].contains(env_with_webdriver),
+                )
+            )
+        )
+        return bool(found)
 
     async def count_batches_since(self, session_id: str, since: datetime) -> int:
         count = await self._db.scalar(

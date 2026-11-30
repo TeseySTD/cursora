@@ -2,11 +2,12 @@
 
 from datetime import datetime, timedelta
 from http.cookies import Morsel, SimpleCookie
+from ipaddress import IPv4Network, IPv6Network
 
 from httpx import Response
 
 from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
-from cursora_api.modules.sessions.repository import SessionRepository
+from cursora_api.modules.sessions.repository import IpSource, SessionRepository
 from cursora_api.modules.sessions.router import SESSION_COOKIE
 
 
@@ -23,6 +24,27 @@ class InMemorySessionRepository(SessionRepository):
     async def add(self, session: WidgetSession) -> None:
         assert session.id not in self.rows, "primary key violation"
         self.rows[session.id] = session
+
+    async def count_sessions_since(self, source: IpSource, since: datetime) -> int:
+        def matches(session: WidgetSession) -> bool:
+            if session.client_ip is None:
+                return False
+            if isinstance(source, IPv4Network | IPv6Network):
+                # ``in`` is False across IP versions, like << in Postgres.
+                return session.client_ip in source
+            return session.client_ip == source
+
+        return sum(
+            matches(session) and session.created_at > since for session in self.rows.values()
+        )
+
+    async def reported_webdriver(self, session_id: str) -> bool:
+        return any(
+            signal.get("type") == "env" and signal.get("webdriver") is True
+            for batch in self.batches
+            if batch.session_id == session_id
+            for signal in batch.payload.get("signals", [])
+        )
 
     async def count_batches_since(self, session_id: str, since: datetime) -> int:
         return sum(

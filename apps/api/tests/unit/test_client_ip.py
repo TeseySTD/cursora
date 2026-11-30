@@ -1,13 +1,13 @@
 """Where the API takes the client IP from (CAPTHCA-47)."""
 
-from ipaddress import IPv4Address, IPv6Address, ip_address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
 
 import pytest
 from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from starlette.datastructures import Address
 
-from cursora_api.core.client_ip import client_ip
+from cursora_api.core.client_ip import client_ip, network_prefix
 from cursora_api.core.config import Settings
 from cursora_api.main import create_app
 
@@ -92,3 +92,15 @@ async def test_trusted_network_covers_a_chain_of_proxies() -> None:
     )
 
     assert seen == IPv4Address(CLIENT)
+
+
+@pytest.mark.parametrize(
+    ("ip", "prefix"),
+    [
+        (IPv4Address("198.51.100.7"), IPv4Network("198.51.100.0/24")),
+        (IPv6Address("2001:db8:1:2::7"), IPv6Network("2001:db8:1::/48")),
+    ],
+    ids=["ipv4-24", "ipv6-48"],
+)
+def test_network_prefix(ip: IPv4Address | IPv6Address, prefix: IPv4Network | IPv6Network) -> None:
+    assert network_prefix(ip) == prefix

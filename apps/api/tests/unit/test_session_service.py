@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Address, IPv6Address
 
 import pytest
 from support.sessions import FakeClock, InMemorySessionRepository
@@ -140,3 +141,32 @@ async def test_unknown_id_is_ignored(
     assert created
     assert session.id != session_id
     assert list(repository.rows) == [session.id]
+
+
+async def test_new_session_records_the_client_ip(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(
+        None, site.site_key, client_ip=IPv4Address("198.51.100.7")
+    )
+
+    assert session.client_ip == IPv4Address("198.51.100.7")
+
+
+async def test_reused_session_keeps_the_ip_it_was_created_from(
+    service: SessionService, site: Site
+) -> None:
+    session, _ = await service.get_or_create(
+        None, site.site_key, client_ip=IPv4Address("198.51.100.7")
+    )
+
+    reused, created = await service.get_or_create(
+        session.id, site.site_key, client_ip=IPv6Address("2001:db8::1")
+    )
+
+    assert not created
+    assert reused.client_ip == IPv4Address("198.51.100.7")
+
+
+async def test_session_without_a_client_ip(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+
+    assert session.client_ip is None

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from ipaddress import IPv4Address
 
 import pytest
 from fastapi import FastAPI
@@ -78,6 +79,8 @@ async def test_new_visitor_gets_a_new_session_in_an_httponly_cookie(
     cookie = session_cookie(response)
     assert list(repository.rows) == [cookie.value]
     assert repository.rows[cookie.value].site_id == site.id
+    # httpx's ASGI transport connects from 127.0.0.1; no proxy is trusted in tests.
+    assert repository.rows[cookie.value].client_ip == IPv4Address("127.0.0.1")
     assert cookie["expires"] == format_datetime(NOW + ttl, usegmt=True)
     assert cookie["path"] == "/"
     assert cookie["httponly"]

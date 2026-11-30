@@ -1,8 +1,12 @@
-"""The IP address of the client behind a request."""
+"""The IP address of the client behind a request, and its network prefix."""
 
-from ipaddress import IPv4Address, IPv6Address, ip_address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 
 from fastapi import Request
+
+# The prefix kept instead of the full address wherever a record outlives the session (BR-44).
+IPV4_PREFIX_LENGTH = 24
+IPV6_PREFIX_LENGTH = 48
 
 
 def client_ip(request: Request) -> IPv4Address | IPv6Address | None:
@@ -19,3 +23,9 @@ def client_ip(request: Request) -> IPv4Address | IPv6Address | None:
         return ip_address(request.client.host)
     except ValueError:
         return None
+
+
+def network_prefix(ip: IPv4Address | IPv6Address) -> IPv4Network | IPv6Network:
+    """The network of ``ip`` that is stored instead of it: /24 for IPv4, /48 for IPv6 (BR-44)."""
+    length = IPV4_PREFIX_LENGTH if ip.version == 4 else IPV6_PREFIX_LENGTH
+    return ip_network(f"{ip}/{length}", strict=False)

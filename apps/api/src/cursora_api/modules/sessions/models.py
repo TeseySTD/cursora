@@ -2,10 +2,11 @@
 
 from datetime import datetime
 from enum import StrEnum
+from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Identity, Index, Integer, String
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cursora_api.core.db import Base
@@ -28,10 +29,17 @@ class WidgetSession(Base):
     reused: an expired session stays in the table, so its id can never belong to another one.
     Every session belongs to exactly one site (BR-4).
 
-    TODO(team): rate limit for anonymous creation and retention of expired rows.
+    ``client_ip`` is the only place the full client IP is stored, and only while the session lives
+    (BR-44); the Risk Engine counts new sessions per IP and network from it (BR-19).
+
+    TODO(team): rate limit for anonymous creation and retention of expired rows (BR-44: sessions
+    are deleted after ``expires_at``; the clean-up job does not exist yet).
     """
 
     __tablename__ = "widget_sessions"
+    # New sessions per client IP or network in a time window (risk rule ip_session_rate). A
+    # B-tree on inet serves both the equality and the << (contained in network) lookups.
+    __table_args__ = (Index("ix_widget_sessions_client_ip_created_at", "client_ip", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(SESSION_ID_MAX_LENGTH), primary_key=True)
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), index=True)
@@ -51,6 +59,9 @@ class WidgetSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Signal batches rejected as too large or too frequent: a request signal for the Risk Engine.
     rejected_signal_batches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # asyncpg maps INET to ipaddress addresses. NULL when the peer was not an IP address, and for
+    # sessions created before the column existed.
+    client_ip: Mapped[IPv4Address | IPv6Address | None] = mapped_column(INET)
 
 
 class SignalBatch(Base):

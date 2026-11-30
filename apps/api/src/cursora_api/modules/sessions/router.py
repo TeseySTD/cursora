@@ -7,6 +7,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
+from cursora_api.core.client_ip import client_ip
 from cursora_api.core.config import SettingsDep
 from cursora_api.core.db import SessionDep
 from cursora_api.modules.sessions.repository import SessionRepository
@@ -66,6 +67,7 @@ SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 )
 async def ensure_session(
     body: SessionRequest,
+    request: Request,
     response: Response,
     service: SessionServiceDep,
     settings: SettingsDep,
@@ -81,7 +83,9 @@ async def ensure_session(
     - 404: no site has this site key.
     """
     try:
-        session, created = await service.get_or_create(session_id, body.site_key)
+        session, created = await service.get_or_create(
+            session_id, body.site_key, client_ip=client_ip(request)
+        )
     except SiteNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown site key") from None
     if created:
