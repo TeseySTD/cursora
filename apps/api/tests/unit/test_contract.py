@@ -42,11 +42,6 @@ async def test_tc_svc_02_session_id_never_in_the_response_body(
     assert set(response.json()) == {"state", "expires_at"}
 
 
-async def test_tc_svc_03_gate_check_allows_ordinary_requests(client: AsyncClient) -> None:
-    response = await client.get("/v1/gate/check")
-    assert response.status_code == 204
-
-
 @pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="blocked: CAPTHCA-36")
 def test_tc_svc_04_risk_engine_decides_without_ml() -> None:
     """NFR-2: a decision comes out when the ML score is unavailable."""

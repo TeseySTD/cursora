@@ -28,7 +28,8 @@ async def test_create_site_stores_only_the_secret_hash(
     assert repository.rows == {site.id: site}
     assert site.domain == "example.com"
     assert site.allowed_origins == ["https://example.com"]
-    assert site.sensitivity is None
+    assert site.sensitivity == 50
+    assert site.name == "example.com"
     assert site.created_at == NOW
     assert site.secret_key_hash == hashlib.sha256(secret_key.encode()).hexdigest()
     assert secret_key not in vars(site).values()

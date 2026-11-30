@@ -12,6 +12,9 @@ from cursora_api.core.db import Base
 
 # Length of the session id column; ids from ``new_session_id`` are 43 characters.
 SESSION_ID_MAX_LENGTH = 64
+# Hex HMAC-SHA256 digest.
+IP_HASH_LENGTH = 64
+USER_AGENT_MAX_LENGTH = 512
 
 
 class SessionState(StrEnum):
@@ -51,6 +54,12 @@ class WidgetSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Signal batches rejected as too large or too frequent: a request signal for the Risk Engine.
     rejected_signal_batches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Failed route-CAPTCHA attempts; at the limit the session is blocked.
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Keyed hash of the client IP, never the address itself.
+    ip_hash: Mapped[str | None] = mapped_column(String(IP_HASH_LENGTH))
+    user_agent: Mapped[str | None] = mapped_column(String(USER_AGENT_MAX_LENGTH))
 
 
 class SignalBatch(Base):

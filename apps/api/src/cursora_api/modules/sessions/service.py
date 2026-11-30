@@ -4,6 +4,9 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Self
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
 from cursora_api.modules.sessions.repository import SessionRepository
@@ -53,6 +56,24 @@ class SessionService:
         self._ttl = ttl
         self._clock = clock
 
+    @classmethod
+    def for_db(cls, db: AsyncSession, *, ttl: timedelta) -> Self:
+        """The service on a request's database session, for other modules' dependencies."""
+        return cls(SessionRepository(db), TenantService.for_db(db), ttl=ttl)
+
+    async def get_live(self, session_id: str | None, site_id: int) -> WidgetSession | None:
+        """The unexpired session with this id on the given site, or ``None``."""
+        if not session_id:
+            return None
+        session = await self._repository.get(session_id)
+        if (
+            session is not None
+            and session.site_id == site_id
+            and session.expires_at > self._clock()
+        ):
+            return session
+        return None
+
     async def get_or_create(
         self, session_id: str | None, site_key: str
     ) -> tuple[WidgetSession, bool]:
@@ -70,11 +91,10 @@ class SessionService:
         if site is None:
             raise SiteNotFoundError
 
+        if (session := await self.get_live(session_id, site.id)) is not None:
+            return session, False
+
         now = self._clock()
-        if session_id:
-            session = await self._repository.get(session_id)
-            if session is not None and session.site_id == site.id and session.expires_at > now:
-                return session, False
 
         session = WidgetSession(
             id=new_session_id(),

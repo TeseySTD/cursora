@@ -114,6 +114,7 @@ async def test_site_sensitivity_must_be_0_to_100(
 
 async def test_site_keys_are_unique(app: FastAPI, site: Site) -> None:
     duplicate = Site(
+        name="Duplicate",
         site_key=site.site_key,
         secret_key_hash="0" * 64,
         domain="other.example",
