@@ -49,6 +49,20 @@ class SessionRepository:
         await self._db.commit()
         return updated
 
+    async def increment_failed_attempts(self, session_id: str) -> int | None:
+        """Count one failed route-CAPTCHA attempt in one atomic UPDATE, so parallel failures
+        are all counted. Returns the new count, or None if the session does not exist."""
+        attempts = await self._db.scalar(
+            update(WidgetSession)
+            .where(WidgetSession.id == session_id)
+            .values(failed_attempts=WidgetSession.failed_attempts + 1)
+            .returning(WidgetSession.failed_attempts)
+            # The copy this database session holds is refreshed by the next fresh read.
+            .execution_options(synchronize_session=False)
+        )
+        await self._db.commit()
+        return attempts
+
     async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
         result = await self._db.scalars(
             select(WidgetSession.id).where(
