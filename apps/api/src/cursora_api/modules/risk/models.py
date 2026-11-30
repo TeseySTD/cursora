@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import CIDR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cursora_api.core.db import Base
-from cursora_api.modules.risk.evaluator import Decision
+from cursora_api.modules.risk.decision import Decision
 
 # Same length as the session id column in the sessions module.
 SESSION_ID_MAX_LENGTH = 64
