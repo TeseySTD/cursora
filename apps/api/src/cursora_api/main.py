@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from cursora_api.api_router import OPENAPI_TAGS, api_router
 from cursora_api.core.config import Settings, get_settings
@@ -40,6 +41,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.sessionmaker = create_sessionmaker(engine)
+
+    # Here rather than in uvicorn's flags (which run with --no-proxy-headers), so the trusted
+    # proxies are a tested setting. With none, the client is the TCP peer and X-Forwarded-For is
+    # ignored; behind a trusted proxy it is the rightmost entry that proxy appended, never one
+    # the client wrote itself (CAPTHCA-47).
+    if settings.trusted_proxy_hosts:
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.trusted_proxy_hosts)
 
     app.include_router(health_router)
     app.include_router(api_router, prefix="/v1")
