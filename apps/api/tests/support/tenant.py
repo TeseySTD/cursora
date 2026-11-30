@@ -10,14 +10,14 @@ class InMemorySiteRepository(SiteRepository):
     def __init__(self) -> None:
         self.rows: dict[int, Site] = {}
 
+    async def get(self, site_id: int) -> Site | None:
+        return self.rows.get(site_id)
+
     async def get_by_site_key(self, site_key: str) -> Site | None:
         return next((site for site in self.rows.values() if site.site_key == site_key), None)
 
     async def list_all(self) -> list[Site]:
         return sorted(self.rows.values(), key=lambda site: site.id)
-
-    async def get(self, site_id: int) -> Site | None:
-        return self.rows.get(site_id)
 
     async def set_sensitivity(self, site_id: int, sensitivity: int) -> Site | None:
         if site := self.rows.get(site_id):

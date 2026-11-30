@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from ipaddress import IPv4Address
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from support.sessions import FakeClock, InMemorySessionRepository, session_cookie, with_session
 from support.tenant import InMemorySiteRepository
 
+from cursora_api.core.client_ip import hash_ip
 from cursora_api.core.config import Settings
 from cursora_api.main import create_app
 from cursora_api.modules.sessions.models import SessionState
@@ -78,6 +80,11 @@ async def test_new_visitor_gets_a_new_session_in_an_httponly_cookie(
     cookie = session_cookie(response)
     assert list(repository.rows) == [cookie.value]
     assert repository.rows[cookie.value].site_id == site.id
+    # httpx's ASGI transport connects from 127.0.0.1; no proxy is trusted in tests. Only the
+    # keyed hash of the address is kept.
+    secret = Settings(env="test").hmac_secret.get_secret_value()
+    assert repository.rows[cookie.value].ip_hash == hash_ip(IPv4Address("127.0.0.1"), secret)
+    assert repository.rows[cookie.value].user_agent.startswith("python-httpx/")
     assert cookie["expires"] == format_datetime(NOW + ttl, usegmt=True)
     assert cookie["path"] == "/"
     assert cookie["httponly"]

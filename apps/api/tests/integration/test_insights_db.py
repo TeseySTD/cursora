@@ -9,8 +9,9 @@ from httpx import AsyncClient
 from sqlalchemy import delete
 
 from cursora_api.modules.insights.repository import DayCounts, InsightsRepository
+from cursora_api.modules.risk.decision import AssessmentStage
 from cursora_api.modules.risk.evaluator import Decision
-from cursora_api.modules.risk.models import AssessmentStage, RiskDecision
+from cursora_api.modules.risk.models import RiskDecision
 from cursora_api.modules.tenant.models import Site
 from cursora_api.modules.tenant.service import TenantService
 

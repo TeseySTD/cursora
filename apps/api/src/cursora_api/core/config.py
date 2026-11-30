@@ -1,11 +1,17 @@
 """Application settings, loaded from environment variables (see .env.example)."""
 
 from functools import lru_cache
+from ipaddress import ip_address, ip_network
 from typing import Annotated, Literal, Self
 
 from fastapi import Depends, Request
-from pydantic import PositiveInt, model_validator
+from pydantic import PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _split_hosts(value: str) -> list[str]:
+    """The non-empty entries of a comma-separated host list, as uvicorn splits it."""
+    return [entry for entry in (item.strip() for item in value.split(",")) if entry]
 
 
 class Settings(BaseSettings):
@@ -38,6 +44,42 @@ class Settings(BaseSettings):
     signal_batch_max_signals: PositiveInt = 200
     signal_rate_max_batches: PositiveInt = 10
     signal_rate_window_s: PositiveInt = 10
+
+    # Key of the HMAC under which the client IP is stored (MVP decisions D10): the address itself
+    # is never kept on the session. The default is for local development only; set a long random
+    # value anywhere else. TODO(team): key management and rotation (OQ-20).
+    hmac_secret: SecretStr = SecretStr("dev-only-insecure-hmac-secret")
+
+    # Proxies allowed to report the client IP in X-Forwarded-For: comma-separated IPs or CIDR
+    # networks. Empty trusts no proxy, so the client IP is the TCP peer. Only the proxy directly in
+    # front of the API belongs here: any address listed can make the API see any client IP.
+    trusted_proxies: str = ""
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _trusted_proxies_are_ip_addresses(cls, value: str) -> str:
+        for entry in _split_hosts(value):
+            # uvicorn's "*" trusts every peer, which lets any client forge its IP (CAPTHCA-47).
+            if entry == "*":
+                raise ValueError("trusted_proxies must not be '*': list the proxy addresses")
+            # uvicorn keeps entries it cannot parse as literal host names that never match an
+            # IP peer, so a typo would silently trust nothing. Parsed the way uvicorn parses
+            # them: a network with host bits set (10.0.0.1/24) is not a network to it either.
+            try:
+                if "/" in entry:
+                    ip_network(entry)
+                else:
+                    ip_address(entry)
+            except ValueError:
+                raise ValueError(
+                    f"trusted_proxies entry {entry!r} is not an IP address or network"
+                ) from None
+        return value
+
+    @property
+    def trusted_proxy_hosts(self) -> list[str]:
+        """``trusted_proxies`` as a list, for uvicorn's ``ProxyHeadersMiddleware``."""
+        return _split_hosts(self.trusted_proxies)
 
     @model_validator(mode="after")
     def _samesite_none_requires_secure(self) -> Self:

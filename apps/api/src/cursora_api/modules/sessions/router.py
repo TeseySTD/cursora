@@ -3,12 +3,14 @@
 from datetime import timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
+from cursora_api.core.client_ip import client_ip, hash_ip
 from cursora_api.core.config import SettingsDep
 from cursora_api.core.db import SessionDep
+from cursora_api.modules.sessions.cookie import SessionCookie, set_session_cookie
 from cursora_api.modules.sessions.repository import SessionRepository
 from cursora_api.modules.sessions.schemas import SessionRequest, SessionResponse, SignalBatchIn
 from cursora_api.modules.sessions.service import (
@@ -20,9 +22,6 @@ from cursora_api.modules.sessions.service import (
     SignalService,
     SiteNotFoundError,
 )
-
-# Holds the session id. Never log or return its value.
-SESSION_COOKIE = "cursora_session"
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -44,7 +43,6 @@ def get_signal_service(db: SessionDep, settings: SettingsDep) -> SignalService:
 
 
 SignalServiceDep = Annotated[SignalService, Depends(get_signal_service)]
-SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 
 
 @router.post(
@@ -61,6 +59,7 @@ SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 )
 async def ensure_session(
     body: SessionRequest,
+    request: Request,
     response: Response,
     service: SessionServiceDep,
     settings: SettingsDep,
@@ -76,20 +75,18 @@ async def ensure_session(
     - 404: no site has this site key.
     """
     try:
-        session, created = await service.get_or_create(session_id, body.site_key)
+        ip = client_ip(request)
+        session, created = await service.get_or_create(
+            session_id,
+            body.site_key,
+            ip_hash=None if ip is None else hash_ip(ip, settings.hmac_secret.get_secret_value()),
+            user_agent=request.headers.get("user-agent"),
+        )
     except SiteNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown site key") from None
     if created:
         response.status_code = status.HTTP_201_CREATED
-        response.set_cookie(
-            SESSION_COOKIE,
-            session.id,
-            expires=session.expires_at,
-            path="/",
-            secure=settings.session_cookie_secure,
-            httponly=True,
-            samesite=settings.session_cookie_samesite,
-        )
+        set_session_cookie(response, session, settings)
     return SessionResponse(state=session.state, expires_at=session.expires_at)
 
 

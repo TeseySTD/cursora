@@ -12,6 +12,9 @@ class SiteRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
 
+    async def get(self, site_id: int) -> Site | None:
+        return await self._db.get(Site, site_id)
+
     async def get_by_site_key(self, site_key: str) -> Site | None:
         result = await self._db.scalars(select(Site).where(Site.site_key == site_key))
         return result.one_or_none()
@@ -19,9 +22,6 @@ class SiteRepository:
     async def list_all(self) -> list[Site]:
         result = await self._db.scalars(select(Site).order_by(Site.id))
         return list(result)
-
-    async def get(self, site_id: int) -> Site | None:
-        return await self._db.get(Site, site_id)
 
     async def set_sensitivity(self, site_id: int, sensitivity: int) -> Site | None:
         """Update one row; ``None`` when the id is unknown."""

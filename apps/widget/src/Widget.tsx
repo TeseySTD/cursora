@@ -12,10 +12,17 @@ import {
 import { useModal } from "@/lib/modal";
 
 /**
+ * Why a session is blocked: the Risk Engine's `block` decision, or used-up CAPTCHA attempts.
+ * Both apply to the session only, never to the IP (MVP decisions D6, D7).
+ */
+export type BlockReason = "risk" | "attempts";
+
+/**
  * What the widget shows. "hidden" is the `allow` decision: the visitor sees nothing.
  *
- * TODO(team): who drives these transitions (session state / decision from the API) and the
- * attempt limit and block duration; for now the host of `mountWidget` sets the view.
+ * The initial view follows the API's decision or the restored session state (`main.tsx`); the
+ * views after the checkbox are still set by the host of `mountWidget`.
+ * TODO(team): the checkbox and CAPTCHA transitions (CAPTHCA-19, CAPTHCA-20).
  */
 export type WidgetView =
   | { state: "hidden" }
@@ -24,7 +31,7 @@ export type WidgetView =
   | { state: "loading" }
   | { state: "verified" }
   | { state: "failed"; attempt: number; maxAttempts: number }
-  | { state: "blocked"; retryInMinutes: number };
+  | { state: "blocked"; retryInMinutes: number; reason?: BlockReason };
 
 /** Visitor actions the widget reports. */
 export interface WidgetActions {
@@ -108,6 +115,7 @@ function renderView(view: WidgetView, actions: WidgetActions) {
       return (
         <BlockedState
           retryInMinutes={view.retryInMinutes}
+          reason={view.reason}
           onRetry={actions.onRetry}
           onContactSupport={actions.onContactSupport}
         />

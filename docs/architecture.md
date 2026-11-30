@@ -21,6 +21,7 @@ flowchart LR
   DB[(PostgreSQL)]
 
   W -- signals --> S
+  W -- "assess" --> R
   W -- "form + token" --> O
   O -- "verify token (secret key)" --> API
   A -- settings / stats --> T & I
@@ -52,12 +53,12 @@ flowchart LR
 
 ## Data model
 
-| Table             | Module   | Holds                                                                                                                                           |
-| ----------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sites`           | tenant   | Domain, allowed origins, unique public site key, SHA-256 hash of the secret key (the secret itself is shown once), sensitivity 0–100.           |
-| `widget_sessions` | sessions | The session id from the HttpOnly cookie, its site, state (`new` / `challenge_required` / `verified` / `blocked`) and `expires_at`.              |
-| `signal_batches`  | sessions | One widget batch of behavioural signals as JSONB, with its session id and site.                                                                 |
-| `decisions`       | risk     | One Risk Engine assessment: decision, score, optional ML score, the sensitivity in force and the client's /24 or /48 prefix, never the full IP. |
+| Table             | Module   | Holds                                                                                                                                                                                                   |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sites`           | tenant   | Domain, allowed origins, unique public site key, SHA-256 hash of the secret key (the secret itself is shown once), sensitivity 0–100.                                                                   |
+| `widget_sessions` | sessions | The session id from the HttpOnly cookie, its site, state (`new` / `challenge_required` / `verified` / `blocked`), `expires_at`, the keyed hash of the client IP (never the address) and the User-Agent. |
+| `signal_batches`  | sessions | One widget batch of behavioural signals as JSONB, with its session id and site.                                                                                                                         |
+| `decisions`       | risk     | One Risk Engine assessment: decision, score, optional ML score, the sensitivity in force and the client's /24 or /48 prefix, never the full IP.                                                         |
 
 The widget sends its site key when it opens a session, and every session belongs to that one
 site.
@@ -84,5 +85,53 @@ so they stay grouped after the session row is deleted (BR-44 in
 [project-context.md](project-context.md)). Deleting a site deletes all its rows. The retention
 clean-up and the admin API for sites are still to come; for local development,
 `pnpm api:create-site --domain localhost` registers a site and prints its keys.
+
+## Client IP
+
+The API takes the client IP from the TCP peer. Only when the peer is listed in
+`CURSORA_TRUSTED_PROXIES` does it use `X-Forwarded-For`, and then the rightmost entry that is not
+itself a trusted proxy, i.e. the address that proxy appended; entries the client wrote are
+ignored. In Docker Compose only Cursora's Nginx, at a fixed address, is trusted. Routers read the
+address with `core/client_ip.client_ip(request)` and pass it to services. Sessions keep only its
+HMAC (`hash_ip`, key `CURSORA_HMAC_SECRET`), and assessments its /24 or /48 prefix.
+
+## Risk Engine
+
+The rules, weights, thresholds and transitions are decided in
+[mvp-decisions.md](mvp-decisions.md), section 5. The widget calls `POST /v1/risk/assess` with the
+session cookie and `{stage}`: `initial` 3 s after it starts, `checkbox` with its buffered signals
+when the visitor ticks the checkbox. `AssessmentService` gathers the inputs through the sessions
+and tenant services (User-Agent and `Accept-Language` of the request, assessments from the same
+IP hash in the last minute, the widget's `webdriver` flag, the session's behavioural features)
+and hands them to the pure `RiskEvaluator`:
+
+1. Each rule in `risk/rules/` that applies at the stage and fires adds its weight; the score is
+   the sum clamped to [0, 1]. At the checkbox and challenge stages an ML score, once served, is
+   mixed in as `0.6 * rules + 0.4 * ml`.
+2. The site's sensitivity sets `challenge_at = 0.60 - 0.40 * s/100` and
+   `block_at = 0.95 - 0.25 * s/100`; a higher sensitivity is never more lenient.
+3. A `challenge_required` session is never let through by a new initial assessment (a reload);
+   the checkbox and the CAPTCHA move it on.
+
+Every assessment is stored in `decisions` with its stage, the ids of the fired rules
+(`reasons`), the sensitivity in force and the client's /24 or /48 prefix. The response is only
+`{decision, state}`, never the score, the rules or the session id; no live session gives `401`
+and nothing is assessed. The behavioural rules wait for `extract_features` (T3) and the ML score
+for the model (T12); until then the request rules and the `webdriver` flag decide.
+
+| Session state        | Assessment request does                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| `new`                | Assess and record; `allow` → `verified`, `challenge` → `challenge_required`, `block` → `blocked` |
+| `challenge_required` | Assess and record again; at `initial` never better than `challenge`                              |
+| `verified`           | Answer `allow` from the state, no new assessment                                                 |
+| `blocked`            | Answer `block` from the state, no new assessment                                                 |
+
+A block moves `expires_at` to 10 minutes after the assessment and sets the cookie again to expire
+with it, so when it ends the next page load simply gets a new session. It applies to the session
+only, never to the IP. The state change is a conditional `UPDATE` on the state the request saw,
+so a parallel request can never turn `blocked` back into another state. The widget shows nothing
+on `allow`, the checkbox on `challenge` and a temporary-block message with the minutes left on
+`block`; a restored `verified` or `blocked` session is shown from its state. If the decision
+cannot be obtained, the widget stays hidden (OQ-11).
 
 Open decisions (status codes, signals, rules, thresholds) are marked `TODO(team)` in the code.

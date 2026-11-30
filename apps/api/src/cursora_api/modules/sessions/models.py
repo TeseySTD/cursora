@@ -31,10 +31,16 @@ class WidgetSession(Base):
     reused: an expired session stays in the table, so its id can never belong to another one.
     Every session belongs to exactly one site (BR-4).
 
-    TODO(team): rate limit for anonymous creation and retention of expired rows.
+    The client IP is kept only as a keyed hash (``ip_hash``, MVP decisions D10): the Risk
+    Engine's rate rule groups sessions by it.
+
+    TODO(team): rate limit for anonymous creation and retention of expired rows (BR-44: sessions
+    are deleted after ``expires_at``; the clean-up job does not exist yet).
     """
 
     __tablename__ = "widget_sessions"
+    # Sessions of one IP hash that were live recently, for the Risk Engine's rate rule.
+    __table_args__ = (Index("ix_widget_sessions_ip_hash_expires_at", "ip_hash", "expires_at"),)
 
     id: Mapped[str] = mapped_column(String(SESSION_ID_MAX_LENGTH), primary_key=True)
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), index=True)

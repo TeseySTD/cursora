@@ -45,7 +45,7 @@ ml/
 ## Data
 
 [CaptchaSolve30k](https://huggingface.co/datasets/Capycap-AI/CaptchaSolve30k) is downloaded
-on first run by `notebooks/playground.py` (`huggingface_hub.hf_hub_download`) into
+on first run by `notebooks/baseline.py` (`huggingface_hub.hf_hub_download`) into
 `data/captchasolve30k/` and reused afterwards. Nothing under `data/` is committed.
 
 30k human sessions of three CapyCap games, as JSONL with `train` / `validation` / `test` splits.
@@ -69,7 +69,7 @@ The notebook only fetches `train.jsonl`, pinned to a dataset commit. Full card: 
 - Tick `i` happens at `i / 240` s. `sampleIndex` points into `inputStream`, and consecutive
   ticks can repeat the same sample.
 - The card says `inputStream` is 9 bytes per sample (`<f4` x, `<f4` y, `u1` button), but
-  the data doesn't match. See the bytes-per-sample cell in `notebooks/playground.py`.
+  the data doesn't match. See the bytes-per-sample cell in `notebooks/baseline.py`.
 - Terms of use: bot detection and model training are allowed. Re-identification and
   biometric profiling of individuals are not.
 

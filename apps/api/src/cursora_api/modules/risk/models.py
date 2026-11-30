@@ -1,7 +1,6 @@
 """ORM models of the risk module (subclasses of cursora_api.core.db.Base)."""
 
 from datetime import datetime
-from enum import StrEnum
 from ipaddress import IPv4Network, IPv6Network
 
 from sqlalchemy import (
@@ -20,18 +19,10 @@ from sqlalchemy.dialects.postgresql import CIDR, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cursora_api.core.db import Base
-from cursora_api.modules.risk.evaluator import Decision
+from cursora_api.modules.risk.decision import AssessmentStage, Decision
 
 # Same length as the session id column in the sessions module.
 SESSION_ID_MAX_LENGTH = 64
-
-
-class AssessmentStage(StrEnum):
-    """The point of the visitor flow at which an assessment was made (MVP decisions, section 5)."""
-
-    INITIAL = "initial"
-    CHECKBOX = "checkbox"
-    CHALLENGE = "challenge"
 
 
 class RiskDecision(Base):

@@ -89,6 +89,9 @@ class TenantService:
     async def find_by_site_key(self, site_key: str) -> Site | None:
         return await self._repository.get_by_site_key(site_key)
 
+    async def find_by_id(self, site_id: int) -> Site | None:
+        return await self._repository.get(site_id)
+
     async def list_sites(self) -> list[SiteResponse]:
         return [SiteResponse.model_validate(site) for site in await self._repository.list_all()]
 

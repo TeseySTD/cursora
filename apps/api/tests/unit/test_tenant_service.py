@@ -85,3 +85,10 @@ async def test_set_sensitivity(service: TenantService, repository: InMemorySiteR
 async def test_set_sensitivity_of_unknown_site(service: TenantService) -> None:
     with pytest.raises(SiteNotFoundError):
         await service.set_sensitivity(99, 80)
+
+
+async def test_find_by_id(service: TenantService) -> None:
+    site, _ = await service.create_site("example.com", [])
+
+    assert await service.find_by_id(site.id) is site
+    assert await service.find_by_id(site.id + 1) is None
