@@ -83,6 +83,9 @@ class TenantService:
     async def find_by_site_key(self, site_key: str) -> Site | None:
         return await self._repository.get_by_site_key(site_key)
 
+    async def find_by_id(self, site_id: int) -> Site | None:
+        return await self._repository.get(site_id)
+
     # STUBS for the admin endpoints: one fixed demo site in the final shape.
     # TODO(team): read and update real rows (T7).
 

@@ -1,4 +1,7 @@
-"""The MVP endpoint stubs answer in the exact shapes of the contract (MVP decisions, section 3)."""
+"""The MVP endpoint stubs answer in the exact shapes of the contract (MVP decisions, section 3).
+
+POST /v1/risk/assess is no longer a stub: see test_assess_api.py.
+"""
 
 from datetime import date, timedelta
 
@@ -6,29 +9,6 @@ from httpx import AsyncClient
 
 DECISIONS = {"allow", "challenge", "block"}
 STATES = {"new", "challenge_required", "verified", "blocked"}
-
-
-async def test_risk_assess(client: AsyncClient) -> None:
-    response = await client.post("/v1/risk/assess", json={"stage": "initial"})
-    assert response.status_code == 200
-    body = response.json()
-    assert set(body) == {"decision", "state"}
-    assert body["decision"] in DECISIONS
-    assert body["state"] in STATES
-
-
-async def test_risk_assess_accepts_widget_signals(client: AsyncClient) -> None:
-    signals = [
-        {"type": "move", "t": 10, "x": 1, "y": 2, "pointer": "mouse"},
-        {"type": "click", "t": 20, "x": 1, "y": 2, "button": 0, "pointer": "mouse"},
-    ]
-    response = await client.post("/v1/risk/assess", json={"stage": "checkbox", "signals": signals})
-    assert response.status_code == 200
-
-
-async def test_risk_assess_rejects_the_challenge_stage(client: AsyncClient) -> None:
-    response = await client.post("/v1/risk/assess", json={"stage": "challenge"})
-    assert response.status_code == 422
 
 
 async def test_issue_challenge(client: AsyncClient) -> None:

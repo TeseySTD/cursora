@@ -48,3 +48,10 @@ async def test_find_by_site_key(service: TenantService) -> None:
 
     assert await service.find_by_site_key(site.site_key) is site
     assert await service.find_by_site_key("unknown") is None
+
+
+async def test_find_by_id(service: TenantService) -> None:
+    site, _ = await service.create_site("example.com", [])
+
+    assert await service.find_by_id(site.id) is site
+    assert await service.find_by_id(site.id + 1) is None

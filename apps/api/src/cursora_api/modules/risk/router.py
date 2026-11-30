@@ -1,17 +1,30 @@
 """HTTP layer of the risk module: request/response mapping only, no business logic."""
 
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from cursora_api.core.client_ip import client_ip, hash_ip
+from cursora_api.core.config import SettingsDep
+from cursora_api.core.db import SessionDep
+from cursora_api.modules.risk.decision import AssessmentStage
+from cursora_api.modules.risk.repository import DecisionRepository
 from cursora_api.modules.risk.schemas import AssessRequest, AssessResponse
-from cursora_api.modules.risk.service import AssessmentService
+from cursora_api.modules.risk.service import AssessmentService, RequestSignals
+from cursora_api.modules.sessions.cookie import SessionCookie, set_session_cookie
+from cursora_api.modules.sessions.service import SessionInvalidError, SessionService
+from cursora_api.modules.tenant.service import TenantService
 
 router = APIRouter(prefix="/risk", tags=["risk"])
 
 
-def get_assessment_service() -> AssessmentService:
-    return AssessmentService()
+def get_assessment_service(db: SessionDep, settings: SettingsDep) -> AssessmentService:
+    return AssessmentService(
+        DecisionRepository(db),
+        SessionService.for_db(db, ttl=timedelta(seconds=settings.session_ttl_s)),
+        TenantService.for_db(db),
+    )
 
 
 AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
@@ -19,11 +32,45 @@ AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_servi
 
 @router.post(
     "/assess",
-    responses={status.HTTP_401_UNAUTHORIZED: {"description": "No live session cookie."}},
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "description": "No session cookie, or its session is unknown or expired. Nothing is "
+            "assessed; open a new session instead."
+        },
+    },
 )
-async def assess(body: AssessRequest, service: AssessmentServiceDep) -> AssessResponse:
+async def assess(
+    body: AssessRequest,
+    request: Request,
+    response: Response,
+    service: AssessmentServiceDep,
+    settings: SettingsDep,
+    session_id: SessionCookie = None,
+) -> AssessResponse:
     """Assess the visitor's session and move it to the state that follows from the decision.
 
-    STUB: always answers ``allow`` / ``verified`` until the Risk Engine is wired in.
+    ``initial`` runs a few seconds after the widget loads, ``checkbox`` when the visitor ticks
+    the checkbox (with the buffered signals). ``allow`` makes the session ``verified``,
+    ``challenge`` ``challenge_required`` and ``block`` ``blocked`` for 10 minutes, with the
+    cookie set again to expire with the block. A ``verified`` or ``blocked`` session is answered
+    from its state.
     """
-    return await service.assess(body)
+    ip = client_ip(request)
+    signals = RequestSignals(
+        client_ip=ip,
+        ip_hash=None if ip is None else hash_ip(ip, settings.hmac_secret.get_secret_value()),
+        user_agent=request.headers.get("user-agent"),
+        accept_language=request.headers.get("accept-language"),
+    )
+    try:
+        outcome = await service.assess(
+            session_id,
+            AssessmentStage(body.stage),
+            [signal.model_dump(mode="json") for signal in body.signals or []],
+            signals,
+        )
+    except SessionInvalidError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No live session") from None
+    if outcome.expiry_changed:
+        set_session_cookie(response, outcome.session, settings)
+    return AssessResponse(decision=outcome.decision, state=outcome.session.state)

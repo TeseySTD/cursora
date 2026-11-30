@@ -138,15 +138,23 @@ export function FailedState({
   );
 }
 
+/**
+ * A temporary block of the session. `attempts` (the default) follows used-up CAPTCHA attempts;
+ * `risk` follows the Risk Engine's `block` decision, so it says nothing about failed attempts
+ * and offers no retry, which cannot help before the block ends (BR-18).
+ */
 export function BlockedState({
   retryInMinutes,
+  reason = "attempts",
   onRetry,
   onContactSupport,
 }: {
   retryInMinutes: number;
+  reason?: "risk" | "attempts";
   onRetry?: () => void;
   onContactSupport?: () => void;
 }) {
+  const minutes = retryInMinutes === 1 ? "1 minute" : `${retryInMinutes} minutes`;
   return (
     <WidgetCard state="blocked" title="Temporarily blocked">
       <Panel role="alert" className="flex flex-col gap-3">
@@ -155,17 +163,37 @@ export function BlockedState({
             <ClockIcon className="size-4" strokeWidth={1.5} />
           </IconBadge>
           <div>
-            <p className="text-[13px] font-bold">Too many failed attempts</p>
-            <p className="text-[11px]">Try again in {retryInMinutes} minutes</p>
+            <p className="text-[13px] font-bold">
+              {reason === "risk" ? "Access is paused" : "Too many failed attempts"}
+            </p>
+            <p className="text-[11px]">Try again in {minutes}</p>
           </div>
         </div>
-        <p className="text-[11px]">
-          This is a temporary pause. You can try again when the {retryInMinutes}-minute block ends.
-        </p>
-        <div className="flex items-center justify-between">
-          <LinkButton onClick={onContactSupport}>Contact support</LinkButton>
-          <SecondaryButton onClick={onRetry}>Retry</SecondaryButton>
-        </div>
+        {reason === "risk" ? (
+          <>
+            <p className="text-[11px]">
+              We couldn&apos;t confirm this visit automatically, so access is paused for {minutes}.
+              Try again later or contact the site owner.
+            </p>
+            {/* Only a link that leads somewhere: the host page may not offer support. */}
+            {onContactSupport && (
+              <LinkButton className="self-start" onClick={onContactSupport}>
+                Contact the site owner
+              </LinkButton>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-[11px]">
+              This is a temporary pause. You can try again when the {retryInMinutes}-minute block
+              ends.
+            </p>
+            <div className="flex items-center justify-between">
+              <LinkButton onClick={onContactSupport}>Contact support</LinkButton>
+              <SecondaryButton onClick={onRetry}>Retry</SecondaryButton>
+            </div>
+          </>
+        )}
       </Panel>
     </WidgetCard>
   );

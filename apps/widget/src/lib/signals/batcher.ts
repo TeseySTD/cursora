@@ -12,9 +12,10 @@ export interface Batcher {
   push(signal: Signal): void;
   /**
    * Sends the buffered signals now, even none: the batch still carries the time on page, which
-   * is all there is from a visitor who does not move the pointer.
+   * is all there is from a visitor who does not move the pointer. The promise settles once the
+   * transport has an answer (or gave up); it never rejects, so callers need not await it.
    */
-  flush(options?: { keepalive?: boolean }): void;
+  flush(options?: { keepalive?: boolean }): Promise<void>;
   /** Sends what is left and stops the timer and page listeners. */
   stop(): void;
 }
@@ -43,16 +44,16 @@ export function createBatcher(
   const now = () => doc.defaultView?.performance.now() ?? 0;
   let buffer: Signal[] = [];
 
-  const send = ({ keepalive = false } = {}) => {
+  const send = ({ keepalive = false } = {}): Promise<void> => {
     const signals = buffer;
     buffer = [];
-    transport.send({ t: now(), signals }, { keepalive }).catch((error: unknown) => {
+    return transport.send({ t: now(), signals }, { keepalive }).catch((error: unknown) => {
       console.error("[cursora] could not send signals", error);
     });
   };
 
   const timer = setInterval(() => {
-    if (buffer.length > 0) send();
+    if (buffer.length > 0) void send();
   }, flushIntervalMs);
   // Closing or reloading a page fires both `pagehide` and `visibilitychange` (hidden), in either
   // order depending on the browser, and some browsers (Safari, mobile) fire only one. Both are
@@ -61,7 +62,7 @@ export function createBatcher(
   const sendOnHide = () => {
     if (sentOnHide && buffer.length === 0) return;
     sentOnHide = true;
-    send({ keepalive: true });
+    void send({ keepalive: true });
   };
   const onVisibilityChange = () => {
     if (doc.visibilityState === "hidden") sendOnHide();
@@ -77,7 +78,7 @@ export function createBatcher(
     push(signal) {
       if (stopped) return;
       buffer.push(signal);
-      if (buffer.length >= maxBatchSize) send();
+      if (buffer.length >= maxBatchSize) void send();
     },
     flush: send,
     stop() {
@@ -86,7 +87,7 @@ export function createBatcher(
       clearInterval(timer);
       doc.removeEventListener("visibilitychange", onVisibilityChange);
       doc.defaultView?.removeEventListener("pagehide", onPageHide);
-      send();
+      void send();
     },
   };
 }

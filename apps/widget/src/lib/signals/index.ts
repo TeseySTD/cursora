@@ -9,8 +9,11 @@ export { createApiTransport } from "./apiTransport";
 export type SignalOptions = CollectorOptions & BatcherOptions;
 
 export interface SignalSession {
-  /** Sends what is buffered now, e.g. when the visitor ticks the checkbox. */
-  flush: () => void;
+  /**
+   * Sends what is buffered now, e.g. when the visitor ticks the checkbox. Settles once the API
+   * answered, so a decision requested afterwards sees the batch; never rejects.
+   */
+  flush: () => Promise<void>;
   /** Stops collection and sends what is still buffered. */
   stop: () => void;
 }

@@ -214,6 +214,43 @@ describe("widget states", () => {
     expect(onTryAnotherWay).toHaveBeenCalledOnce();
   });
 
+  it("tells a risk block apart from used-up attempts", async () => {
+    const { shadowRoot } = await mount({
+      view: { state: "blocked", reason: "risk", retryInMinutes: 10 },
+    });
+    const ui = query(shadowRoot);
+
+    expect(ui.getByRole("alert")).toBeInTheDocument();
+    expect(ui.getByRole("heading", { name: "Temporarily blocked" })).toBeInTheDocument();
+    expect(ui.getByText("Access is paused")).toBeInTheDocument();
+    expect(ui.getByText("Try again in 10 minutes")).toBeInTheDocument();
+    expect(ui.getByText(/Try again later or contact the site owner/)).toBeInTheDocument();
+    expect(ui.queryByText(/failed attempts/i)).toBeNull();
+    // Retrying cannot help before the block ends, and no support link was given.
+    expect(ui.queryByRole("button")).toBeNull();
+  });
+
+  it("offers the site owner contact on a risk block only when the page provides one", async () => {
+    const onContactSupport = vi.fn();
+    const { shadowRoot } = await mount({
+      view: { state: "blocked", reason: "risk", retryInMinutes: 1 },
+      onContactSupport,
+    });
+    const ui = query(shadowRoot);
+    expect(ui.getByText("Try again in 1 minute")).toBeInTheDocument();
+
+    await userEvent.click(ui.getByRole("button", { name: "Contact the site owner" }));
+    expect(onContactSupport).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the attempts block as it was", async () => {
+    const { shadowRoot } = await mount({ view: { state: "blocked", retryInMinutes: 14 } });
+    const ui = query(shadowRoot);
+
+    expect(ui.getByRole("alert")).toBeInTheDocument();
+    expect(ui.getByText("Too many failed attempts")).toBeInTheDocument();
+  });
+
   it("shows the block duration and reports retry", async () => {
     const onRetry = vi.fn();
     const { shadowRoot } = await mount({ view: { state: "blocked", retryInMinutes: 14 }, onRetry });

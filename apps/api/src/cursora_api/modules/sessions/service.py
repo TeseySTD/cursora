@@ -4,11 +4,15 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Self
+from typing import Any, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
+# Re-exported: other modules (risk) read the sessions this service returns, and their state,
+# without importing sessions models.
+from cursora_api.modules.sessions.models import USER_AGENT_MAX_LENGTH, SignalBatch
+from cursora_api.modules.sessions.models import SessionState as SessionState
+from cursora_api.modules.sessions.models import WidgetSession as WidgetSession
 from cursora_api.modules.sessions.repository import SessionRepository
 from cursora_api.modules.sessions.schemas import SignalBatchIn
 from cursora_api.modules.tenant.service import TenantService
@@ -24,6 +28,17 @@ def new_session_id() -> str:
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+async def _live_session(
+    repository: SessionRepository, session_id: str | None, now: datetime
+) -> WidgetSession:
+    """The live session with ``session_id``, or ``SessionInvalidError``."""
+    if session_id:
+        session = await repository.get(session_id)
+        if session is not None and session.expires_at > now:
+            return session
+    raise SessionInvalidError
 
 
 class SiteNotFoundError(Exception):
@@ -75,13 +90,19 @@ class SessionService:
         return None
 
     async def get_or_create(
-        self, session_id: str | None, site_key: str
+        self,
+        session_id: str | None,
+        site_key: str,
+        *,
+        ip_hash: str | None = None,
+        user_agent: str | None = None,
     ) -> tuple[WidgetSession, bool]:
         """Return ``(session, created)`` for the id from the visitor's cookie on the given site.
 
         A live session of the same site is returned unchanged, state included. A missing,
         unknown or expired id, or a session of another site, is ignored and a new session in
-        state ``new`` is created with a fresh id (BR-3, BR-4).
+        state ``new`` is created with a fresh id (BR-3, BR-4), bound to the keyed hash of the
+        client IP and the User-Agent it was opened with (MVP decisions, section 3).
 
         Raises ``SiteNotFoundError`` if no site has ``site_key``.
 
@@ -103,9 +124,56 @@ class SessionService:
             created_at=now,
             expires_at=now + self._ttl,
             rejected_signal_batches=0,
+            failed_attempts=0,
+            ip_hash=ip_hash,
+            user_agent=None if user_agent is None else user_agent[:USER_AGENT_MAX_LENGTH],
         )
         await self._repository.add(session)
         return session, True
+
+    async def require_live_session(self, session_id: str | None) -> WidgetSession:
+        """The live session from the cookie, or ``SessionInvalidError`` when there is no cookie
+        or its session is unknown or expired. Other modules act only on a live session."""
+        return await _live_session(self._repository, session_id, self._clock())
+
+    async def transition(
+        self, session: WidgetSession, *, to: SessionState, expires_at: datetime
+    ) -> WidgetSession:
+        """Move ``session`` from its current state to ``to`` with a new expiry, and return it.
+        Moving to ``verified`` records the time (``verified_at``).
+
+        The update applies only if the stored state is still the one ``session`` holds. If
+        another request changed it first, nothing is written and the session is returned as
+        that request left it, so a stale caller can never undo, say, a block.
+        Raises ``SessionInvalidError`` if the session no longer exists.
+        """
+        verified_at = self._clock() if to is SessionState.VERIFIED else session.verified_at
+        updated = await self._repository.transition(
+            session.id,
+            from_state=session.state,
+            to_state=to,
+            expires_at=expires_at,
+            verified_at=verified_at,
+        )
+        if updated is not None:
+            return updated
+        current = await self._repository.get(session.id, fresh=True)
+        if current is None:
+            raise SessionInvalidError
+        return current
+
+    async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
+        """Ids of the sessions of any site opened from the same IP hash that were still live
+        after ``live_after``."""
+        return await self._repository.session_ids_with_ip_hash(ip_hash, live_after)
+
+    async def signals_of(self, session_id: str) -> list[dict[str, Any]]:
+        """Every signal the widget sent for the session, in the order the batches arrived."""
+        return await self._repository.signals_of(session_id)
+
+    async def reported_webdriver(self, session_id: str) -> bool:
+        """Whether the widget reported ``navigator.webdriver`` as true for the session."""
+        return await self._repository.reported_webdriver(session_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,11 +208,7 @@ class SignalService:
         Signals are accepted only for a live session; without one the widget opens a new
         session instead of retrying (CAPTHCA-17 AC4).
         """
-        if session_id:
-            session = await self._repository.get(session_id)
-            if session is not None and session.expires_at > self._clock():
-                return session
-        raise SessionInvalidError
+        return await _live_session(self._repository, session_id, self._clock())
 
     async def check_rate(self, session: WidgetSession) -> None:
         """Raise ``RateLimitedError`` once the session reached the batch limit in the window.

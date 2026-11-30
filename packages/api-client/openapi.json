@@ -73,6 +73,7 @@
         "type": "object"
       },
       "AssessResponse": {
+        "description": "The decision and the session state it left. Never the score, the rules (BR-11) or the\nsession id, which stays in the HttpOnly cookie.",
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/Decision"
@@ -840,8 +841,26 @@
     },
     "/v1/risk/assess": {
       "post": {
-        "description": "Assess the visitor's session and move it to the state that follows from the decision.\n\nSTUB: always answers ``allow`` / ``verified`` until the Risk Engine is wired in.",
+        "description": "Assess the visitor's session and move it to the state that follows from the decision.\n\n``initial`` runs a few seconds after the widget loads, ``checkbox`` when the visitor ticks\nthe checkbox (with the buffered signals). ``allow`` makes the session ``verified``,\n``challenge`` ``challenge_required`` and ``block`` ``blocked`` for 10 minutes, with the\ncookie set again to expire with the block. A ``verified`` or ``blocked`` session is answered\nfrom its state.",
         "operationId": "risk_assess",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "cursora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursora Session"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -864,7 +883,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "No live session cookie."
+            "description": "No session cookie, or its session is unknown or expired. Nothing is assessed; open a new session instead."
           },
           "422": {
             "content": {
