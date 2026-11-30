@@ -42,6 +42,12 @@ class InMemorySessionRepository(SessionRepository):
         session.verified_at = verified_at
         return session
 
+    async def increment_failed_attempts(self, session_id: str) -> int | None:
+        if session := self.rows.get(session_id):
+            session.failed_attempts += 1
+            return session.failed_attempts
+        return None
+
     async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
         return [
             session.id

@@ -162,6 +162,16 @@ class SessionService:
             raise SessionInvalidError
         return current
 
+    async def record_failed_attempt(self, session: WidgetSession) -> int:
+        """Count a failed route-CAPTCHA attempt and return how many the session has now.
+
+        Raises ``SessionInvalidError`` if the session no longer exists.
+        """
+        attempts = await self._repository.increment_failed_attempts(session.id)
+        if attempts is None:
+            raise SessionInvalidError
+        return attempts
+
     async def session_ids_with_ip_hash(self, ip_hash: str, live_after: datetime) -> list[str]:
         """Ids of the sessions of any site opened from the same IP hash that were still live
         after ``live_after``."""

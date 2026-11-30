@@ -635,8 +635,26 @@
     },
     "/v1/challenges": {
       "post": {
-        "description": "Issue a route CAPTCHA to a session that has to solve one.\n\nSTUB: always returns the same fixed route.",
+        "description": "Issue a route CAPTCHA to a session that has to solve one.\n\nThe route is random and valid for two minutes. A session has one pending challenge: issuing\na new one fails the previous.",
         "operationId": "challenges_issue_challenge",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "cursora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursora Session"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -649,10 +667,20 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "No live session cookie."
+            "description": "No session cookie, or its session is unknown or expired."
           },
           "409": {
             "description": "The session is not in `challenge_required`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Issue Challenge",
@@ -663,7 +691,7 @@
     },
     "/v1/challenges/{challenge_id}/answer": {
       "post": {
-        "description": "Check the pointer trajectory the visitor drew along the route.\n\nSTUB: always passes.",
+        "description": "Check the pointer trajectory the visitor drew along the route.\n\nA trajectory that does not follow the route is a failed attempt; the third blocks the\nsession for 10 minutes, with the cookie set again to expire with the block. One that does is\nassessed by the Risk Engine, and its decision moves the session.",
         "operationId": "challenges_answer_challenge",
         "parameters": [
           {
@@ -673,6 +701,22 @@
             "schema": {
               "title": "Challenge Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "cursora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursora Session"
             }
           }
         ],
@@ -698,10 +742,13 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "No live session cookie."
+            "description": "No session cookie, or its session is unknown or expired."
           },
           "404": {
-            "description": "No such challenge for this session."
+            "description": "No challenge has this id."
+          },
+          "409": {
+            "description": "The challenge is not pending, has expired or belongs to another session, or the session is not in `challenge_required`."
           },
           "422": {
             "content": {

@@ -241,3 +241,21 @@ async def test_stale_transition_does_not_overwrite_a_block(
     assert current.state is SessionState.BLOCKED
     assert current.expires_at == block_end
     assert repository.rows[session.id].state is SessionState.BLOCKED
+
+
+async def test_failed_attempts_are_counted_per_session(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+    other, _ = await service.get_or_create(None, site.site_key)
+
+    counts = [await service.record_failed_attempt(session) for _ in range(3)]
+
+    assert counts == [1, 2, 3]
+    assert other.failed_attempts == 0
+
+
+async def test_failed_attempt_of_a_missing_session(service: SessionService, site: Site) -> None:
+    session, _ = await service.get_or_create(None, site.site_key)
+    session.id = "gone"
+
+    with pytest.raises(SessionInvalidError):
+        await service.record_failed_attempt(session)
