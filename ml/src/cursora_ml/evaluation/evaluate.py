@@ -38,7 +38,7 @@ from cursora_ml.evaluation.metrics import (
 )
 from cursora_ml.evaluation.models import RForest, TrajectoryModel, calibrate, ladder
 
-DATA_REVISION = "c273c662488def85b4a240e67776a12b4dbc9913"  # pinned in notebooks/playground.py
+DATA_REVISION = "c273c662488def85b4a240e67776a12b4dbc9913"  # pinned in notebooks/baseline.py
 
 # Quality thresholds proposed in CAPTHCA-49 (M-1…M-5).
 # TODO(team): confirm or change them; they are lab targets, not agreed product requirements.
