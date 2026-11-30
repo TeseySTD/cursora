@@ -12,6 +12,8 @@ type Sensitivity = Annotated[int, Field(ge=SENSITIVITY_MIN, le=SENSITIVITY_MAX)]
 class SiteResponse(BaseModel):
     """A site as the admin sees it. The secret key hash and the origins are not exposed."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     site_key: str

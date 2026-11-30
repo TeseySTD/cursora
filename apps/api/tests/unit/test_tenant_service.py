@@ -5,7 +5,7 @@ import pytest
 from support.sessions import FakeClock
 from support.tenant import InMemorySiteRepository
 
-from cursora_api.modules.tenant.service import TenantService
+from cursora_api.modules.tenant.service import SiteNotFoundError, TenantService
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 
@@ -48,3 +48,40 @@ async def test_find_by_site_key(service: TenantService) -> None:
 
     assert await service.find_by_site_key(site.site_key) is site
     assert await service.find_by_site_key("unknown") is None
+
+
+async def test_list_sites_never_exposes_secrets(service: TenantService) -> None:
+    site, secret_key = await service.create_site("example.com", [], name="Shop")
+
+    sites = await service.list_sites()
+
+    assert [s.model_dump() for s in sites] == [
+        {"id": site.id, "name": "Shop", "site_key": site.site_key, "sensitivity": 50}
+    ]
+    assert secret_key not in str(sites)
+    assert site.secret_key_hash not in str(sites)
+
+
+async def test_get_site(service: TenantService) -> None:
+    site, _ = await service.create_site("example.com", [])
+
+    assert (await service.get_site(site.id)).site_key == site.site_key
+
+
+async def test_get_unknown_site(service: TenantService) -> None:
+    with pytest.raises(SiteNotFoundError):
+        await service.get_site(99)
+
+
+async def test_set_sensitivity(service: TenantService, repository: InMemorySiteRepository) -> None:
+    site, _ = await service.create_site("example.com", [])
+
+    updated = await service.set_sensitivity(site.id, 80)
+
+    assert updated.sensitivity == 80
+    assert repository.rows[site.id].sensitivity == 80
+
+
+async def test_set_sensitivity_of_unknown_site(service: TenantService) -> None:
+    with pytest.raises(SiteNotFoundError):
+        await service.set_sensitivity(99, 80)
