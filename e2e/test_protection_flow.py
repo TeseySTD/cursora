@@ -1,7 +1,8 @@
-﻿import math
+import math
 import random
 import re
 import time
+
 from playwright.sync_api import BrowserContext, Page
 
 # --- CONFIG: update after merging PRs from @geturasshere and @yelyzaaveta ---
@@ -10,7 +11,7 @@ from playwright.sync_api import BrowserContext, Page
 PUBLIC_PATH = "/"
 PROTECTED_PATH = "/protected/"
 CHALLENGE_URL_PART = "challenge"  # URL fragment after 401 redirect
-BLOCKED_URL_PART = "block"        # URL fragment after 403 redirect
+BLOCKED_URL_PART = "block"  # URL fragment after 403 redirect
 
 # Scope selectors to the widget host or block page to prevent false positives
 WIDGET_HOST_SELECTOR = "#cursora-widget, [data-cursora-widget]"
@@ -19,9 +20,7 @@ CHALLENGE_UI_SELECTOR = (
     f"{WIDGET_HOST_SELECTOR} [data-state='captcha'], "
     f"{WIDGET_HOST_SELECTOR} canvas"
 )
-BLOCK_STATE_SELECTOR = (
-    f"{WIDGET_HOST_SELECTOR} [data-state='block'], [data-cursora-block]"
-)
+BLOCK_STATE_SELECTOR = f"{WIDGET_HOST_SELECTOR} [data-state='block'], [data-cursora-block]"
 BLOCK_HEADING_PATTERN = re.compile(
     r"^(access\s+denied|blocked|заблоковано|403(\s+forbidden)?)$", re.IGNORECASE
 )
@@ -63,22 +62,15 @@ def _is_challenged_or_blocked(page: Page, status: int) -> bool:
     """Verify the request was intercepted with a 401 challenge or 403 block."""
     current_url = page.url.lower()
     is_denial_status = status in (401, 403)
-    is_gate_redirect = (
-        CHALLENGE_URL_PART in current_url or BLOCKED_URL_PART in current_url
-    )
+    is_gate_redirect = CHALLENGE_URL_PART in current_url or BLOCKED_URL_PART in current_url
     block_locator = page.locator(BLOCK_STATE_SELECTOR).or_(
         page.get_by_role("heading", name=BLOCK_HEADING_PATTERN)
     )
-    has_gate_ui = (
-        page.locator(CHALLENGE_UI_SELECTOR).count() > 0
-        or block_locator.count() > 0
-    )
+    has_gate_ui = page.locator(CHALLENGE_UI_SELECTOR).count() > 0 or block_locator.count() > 0
     return is_denial_status or is_gate_redirect or has_gate_ui
 
 
-def test_human_reaches_protected_page(
-    human_context: BrowserContext, base_url: str
-) -> None:
+def test_human_reaches_protected_page(human_context: BrowserContext, base_url: str) -> None:
     """A human visits /, generates natural signals, and reaches /protected/."""
     page = human_context.new_page()
 
@@ -97,9 +89,7 @@ def test_human_reaches_protected_page(
     assert page.locator(PROTECTED_CONTENT_SELECTOR).first.is_visible()
 
 
-def test_bot_gets_challenge_or_block(
-    bot_context: BrowserContext, base_url: str
-) -> None:
+def test_bot_gets_challenge_or_block(bot_context: BrowserContext, base_url: str) -> None:
     """A bot with webdriver and linear mouse movements receives a challenge or block."""
     page = bot_context.new_page()
 
@@ -110,9 +100,9 @@ def test_bot_gets_challenge_or_block(
     protected_resp = page.goto(f"{base_url}{PROTECTED_PATH}", wait_until="domcontentloaded")
     status = protected_resp.status if protected_resp else 0
 
-    assert _is_challenged_or_blocked(
-        page, status
-    ), f"Expected challenge or block for bot, got status={status}, url={page.url}"
+    assert _is_challenged_or_blocked(page, status), (
+        f"Expected challenge or block for bot, got status={status}, url={page.url}"
+    )
 
 
 def test_bot_direct_hit_without_signals_is_stopped(
@@ -123,6 +113,7 @@ def test_bot_direct_hit_without_signals_is_stopped(
     response = page.goto(f"{base_url}{PROTECTED_PATH}", wait_until="domcontentloaded")
     status = response.status if response else 0
 
-    assert _is_challenged_or_blocked(
-        page, status
-    ), f"Expected 401/403 or gate redirect for bot without signals, got status={status}, url={page.url}"
+    assert _is_challenged_or_blocked(page, status), (
+        f"Expected 401/403 or gate redirect for bot without signals, "
+        f"got status={status}, url={page.url}"
+    )
