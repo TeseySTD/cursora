@@ -34,3 +34,26 @@ def test_trusted_proxies_reject_what_is_not_an_ip(entry: str) -> None:
     # uvicorn would keep these as literals that never match an IP peer.
     with pytest.raises(ValidationError, match="not an IP address or network"):
         Settings(env="test", trusted_proxies=entry)
+
+
+def test_risk_rate_defaults_are_the_decided_values() -> None:
+    # BR-19 (dec:2026-11-02): more than 4 new sessions from one IP in a minute, or more than 100
+    # from one /24 in 5 minutes.
+    settings = Settings(env="test")
+
+    assert (settings.risk_ip_sessions_max, settings.risk_ip_window_s) == (4, 60)
+    assert (settings.risk_network_sessions_max, settings.risk_network_window_s) == (100, 300)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "risk_ip_sessions_max",
+        "risk_ip_window_s",
+        "risk_network_sessions_max",
+        "risk_network_window_s",
+    ],
+)
+def test_risk_rate_settings_must_be_positive(field: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings.model_validate({"env": "test", field: 0})

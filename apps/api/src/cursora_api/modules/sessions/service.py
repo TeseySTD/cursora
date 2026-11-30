@@ -9,9 +9,11 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# Re-exported: the risk module reads a session's state without importing sessions models.
+# Re-exported: other modules (risk) read the sessions this service returns, and their state,
+# without importing sessions models.
 from cursora_api.modules.sessions.models import SessionState as SessionState
-from cursora_api.modules.sessions.models import SignalBatch, WidgetSession
+from cursora_api.modules.sessions.models import SignalBatch
+from cursora_api.modules.sessions.models import WidgetSession as WidgetSession
 from cursora_api.modules.sessions.repository import IpSource, SessionRepository
 from cursora_api.modules.sessions.schemas import SignalBatchIn
 from cursora_api.modules.tenant.service import TenantService

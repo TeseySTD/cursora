@@ -69,3 +69,6 @@ class TenantService:
 
     async def find_by_site_key(self, site_key: str) -> Site | None:
         return await self._repository.get_by_site_key(site_key)
+
+    async def get_site(self, site_id: int) -> Site | None:
+        return await self._repository.get(site_id)

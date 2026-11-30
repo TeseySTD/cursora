@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     signal_rate_max_batches: PositiveInt = 10
     signal_rate_window_s: PositiveInt = 10
 
+    # Risk Engine rate rule: more new sessions than these from one client IP, or from its network
+    # (/24 for IPv4), within the window lead at least to a challenge (BR-19). The decided values,
+    # to be tuned on real traffic. With `pnpm dev` every request comes from 127.0.0.1, so a local
+    # .env may raise the IP limit.
+    risk_ip_sessions_max: PositiveInt = 4
+    risk_ip_window_s: PositiveInt = 60
+    risk_network_sessions_max: PositiveInt = 100
+    risk_network_window_s: PositiveInt = 300
+
     # Proxies allowed to report the client IP in X-Forwarded-For: comma-separated IPs or CIDR
     # networks. Empty trusts no proxy, so the client IP is the TCP peer. Only the proxy directly in
     # front of the API belongs here: any address listed can make the API see any client IP.
