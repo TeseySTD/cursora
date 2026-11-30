@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from cursora_api.core.config import get_settings
 from cursora_api.core.db import Base
+from cursora_api.modules.challenges import models as _challenges_models  # noqa: F401
 from cursora_api.modules.gate import models as _gate_models  # noqa: F401
 from cursora_api.modules.insights import models as _insights_models  # noqa: F401
 from cursora_api.modules.risk import models as _risk_models  # noqa: F401

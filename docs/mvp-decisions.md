@@ -26,29 +26,39 @@ visitor opens demo site → widget → Risk Engine decision → (checkbox → ro
 
 ## 2. Data model (one Alembic migration)
 
+The schema already on `main` wins over the first draft of this section: **integer identity ids**
+(not uuid), the table is **`decisions`** (not `risk_assessments`) and the signal column is
+**`payload`**. The migration `3c1f7a9d2e54` adds only what was missing (`+`).
+
 ```text
-sites            id uuid PK, name, site_key varchar unique, sensitivity int (0..100, default 50), created_at
-widget_sessions  + site_id FK, + ip_hash varchar(64), + user_agent varchar(512),
-                 + failed_attempts int default 0, + verified_at timestamptz null
-signal_batches   id uuid PK, session_id FK, received_at, signals JSONB
-risk_assessments id uuid PK, session_id FK, site_id FK, stage varchar(16), score float,
-                 ml_score float null, decision varchar(16), sensitivity int, reasons JSONB, created_at
-challenges       id uuid PK, session_id FK, route JSONB, issued_at, expires_at, status varchar(16)  -- pending|passed|failed
+sites            id int PK, name (+), site_key varchar unique, secret_key_hash, domain, allowed_origins,
+                 sensitivity smallint NOT NULL default 50 (0..100; NULLs backfilled to 50, +), created_at
+widget_sessions  id (the cookie value) PK, site_id FK, state, created_at, expires_at, rejected_signal_batches,
+                 + failed_attempts int default 0, + verified_at timestamptz null,
+                 + ip_hash varchar(64) null, + user_agent varchar(512) null
+signal_batches   id bigint PK, session_id, site_id FK, received_at, payload JSONB, signal_count
+decisions        id bigint PK, session_id, site_id FK, decision, score float, ml_score float null,
+                 sensitivity, ip_prefix, created_at,
+                 + stage varchar(16) (initial|checkbox|challenge, default initial),
+                 + reasons JSONB default []
+challenges (+)   id bigint PK, session_id FK -> widget_sessions (cascade), route JSONB, issued_at, expires_at,
+                 status varchar(16)  -- pending|passed|failed
 ```
 
-Seed: one site `name="Demo shop"`, `site_key="demo-site-key"`, `sensitivity=50`.
+Seed (`pnpm api:seed`, idempotent): one site `name="Demo shop"`, `site_key="demo-site-key"`,
+`domain="localhost"`, `sensitivity=50`.
 
 ## 3. API (all under `/v1`, cookie `cursora_session`, header `X-Cursora-Site-Key`)
 
 | Method & path                                          | Body                                                 | Response                                                                                                                                    |
 | ------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /sessions`                                       | –                                                    | `{state, expires_at}` (exists). Now also binds `site_id`, `ip_hash`, `user_agent`. A cookie session from another site is ignored → new one. |
-| `POST /sessions/signals`                               | `{signals: Signal[]}`                                | `204`                                                                                                                                       |
+| `POST /sessions`                                       | `{site_key}` (as on `main`)                          | `{state, expires_at}` (exists). Now also binds `site_id`, `ip_hash`, `user_agent`. A cookie session from another site is ignored → new one. |
+| `POST /sessions/signals`                               | `{t, signals: Signal[]}` (as on `main`)              | `204`                                                                                                                                       |
 | `POST /risk/assess`                                    | `{stage: "initial"\|"checkbox", signals?: Signal[]}` | `{decision: "allow"\|"challenge"\|"block", state}`                                                                                          |
-| `POST /challenges`                                     | –                                                    | `{id, width: 320, height: 160, tolerance: 22, route: [[x,y], ...]}` (only if state is `challenge_required`, else 409)                       |
+| `POST /challenges`                                     | –                                                    | `{id: int, width: 320, height: 160, tolerance: 22, route: [[x,y], ...]}` (only if state is `challenge_required`, else 409)                  |
 | `POST /challenges/{id}/answer`                         | `{trajectory: [{t, x, y}, ...]}`                     | `{decision, state, attempts_left}`                                                                                                          |
 | `GET /gate/check`                                      | headers from Nginx                                   | `204` / `401` / `403` (D3)                                                                                                                  |
-| `GET /sites` · `GET /sites/{id}` · `PATCH /sites/{id}` | `{sensitivity}`                                      | `Site {id, name, site_key, sensitivity}`                                                                                                    |
+| `GET /sites` · `GET /sites/{id}` · `PATCH /sites/{id}` | `{sensitivity}`                                      | `Site {id: int, name, site_key, sensitivity}`                                                                                               |
 | `GET /insights/summary?site_id=&days=7`                | –                                                    | `{total, allow, challenge, block, daily: [{date, allow, challenge, block}]}`                                                                |
 
 `signals` in the batch = **exactly the widget `Signal` union** from `apps/widget/src/lib/signals/types.ts` (`move`, `click`, `env`), no mapping. The ML adapter for the bot generator must output the same shape.

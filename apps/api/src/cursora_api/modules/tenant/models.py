@@ -7,13 +7,18 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cursora_api.core.db import Base
-from cursora_api.modules.risk.sensitivity import SENSITIVITY_MAX, SENSITIVITY_MIN
+from cursora_api.modules.risk.sensitivity import (
+    SENSITIVITY_DEFAULT,
+    SENSITIVITY_MAX,
+    SENSITIVITY_MIN,
+)
 
 SITE_KEY_MAX_LENGTH = 64
 # Hex SHA-256 digest of the secret key.
 SECRET_KEY_HASH_LENGTH = 64
 # Longest DNS name (RFC 1035).
 DOMAIN_MAX_LENGTH = 253
+SITE_NAME_MAX_LENGTH = 120
 
 
 class Site(Base):
@@ -33,10 +38,12 @@ class Site(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(String(SITE_NAME_MAX_LENGTH))
     site_key: Mapped[str] = mapped_column(String(SITE_KEY_MAX_LENGTH), unique=True)
     secret_key_hash: Mapped[str] = mapped_column(String(SECRET_KEY_HASH_LENGTH))
     domain: Mapped[str] = mapped_column(String(DOMAIN_MAX_LENGTH))
     allowed_origins: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    # TODO(team): default sensitivity and how it maps to thresholds (OQ-17). NULL = not set.
-    sensitivity: Mapped[int | None] = mapped_column(SmallInteger)
+    sensitivity: Mapped[int] = mapped_column(
+        SmallInteger, default=SENSITIVITY_DEFAULT, server_default=str(SENSITIVITY_DEFAULT)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -20,7 +20,6 @@ from cursora_api.modules.sessions.service import (
     SignalService,
     SiteNotFoundError,
 )
-from cursora_api.modules.tenant.service import TenantService
 
 # Holds the session id. Never log or return its value.
 SESSION_COOKIE = "cursora_session"
@@ -29,11 +28,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 
 def get_session_service(db: SessionDep, settings: SettingsDep) -> SessionService:
-    return SessionService(
-        SessionRepository(db),
-        TenantService.for_db(db),
-        ttl=timedelta(seconds=settings.session_ttl_s),
-    )
+    return SessionService.for_db(db, ttl=timedelta(seconds=settings.session_ttl_s))
 
 
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
