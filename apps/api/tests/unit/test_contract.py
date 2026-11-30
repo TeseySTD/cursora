@@ -8,10 +8,12 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from support.sessions import InMemorySessionRepository, session_cookie
+from support.tenant import InMemorySiteRepository
 
 from cursora_api.modules.risk.evaluator import Decision, RiskEvaluator
 from cursora_api.modules.sessions.router import get_session_service
 from cursora_api.modules.sessions.service import SessionService
+from cursora_api.modules.tenant.service import TenantService
 
 COMMITTED_OPENAPI = Path(__file__).resolve().parents[4] / "packages/api-client/openapi.json"
 
@@ -28,10 +30,12 @@ async def test_tc_svc_02_session_id_never_in_the_response_body(
 ) -> None:
     """NFR-4: the id is only in the HttpOnly cookie."""
     repository = InMemorySessionRepository()
+    tenant = TenantService(InMemorySiteRepository())
+    site, _ = await tenant.create_site("example.com", [])
     app.dependency_overrides[get_session_service] = lambda: SessionService(
-        repository, ttl=timedelta(minutes=30)
+        repository, tenant, ttl=timedelta(minutes=30)
     )
-    response = await client.post("/v1/sessions")
+    response = await client.post("/v1/sessions", json={"site_key": site.site_key})
     session_id = session_cookie(response).value
     assert session_id
     assert session_id not in response.text
