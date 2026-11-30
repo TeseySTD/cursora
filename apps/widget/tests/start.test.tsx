@@ -8,10 +8,9 @@ import { startWidget } from "@/start";
 const API = "https://cursora.test/api";
 const SESSIONS = `${API}/v1/sessions`;
 const SIGNALS = `${API}/v1/sessions/signals`;
-const DECISION = `${API}/v1/risk/decision`;
+const ASSESS = `${API}/v1/risk/assess`;
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 const LATER = "2026-11-30T12:30:00Z";
-const BLOCK_END = "2026-11-30T12:15:00Z";
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let answers: Record<string, () => Promise<Response>>;
@@ -24,7 +23,7 @@ beforeEach(() => {
   answers = {
     [SESSIONS]: () => json(201, { state: "new", expires_at: LATER }),
     [SIGNALS]: () => Promise.resolve(new Response(null, { status: 204 })),
-    [DECISION]: () => json(200, { decision: "allow", state: "verified", expires_at: LATER }),
+    [ASSESS]: () => json(200, { decision: "allow", state: "verified" }),
   };
   fetchMock = vi.fn<typeof fetch>((input) => {
     const url = (input as Request).url;
@@ -44,7 +43,12 @@ afterEach(() => {
 
 async function start(): Promise<MountedWidget> {
   await act(async () => {
-    widget = await startWidget(script, { siteKey: "site-key", apiBaseUrl: API, now: () => NOW });
+    widget = await startWidget(script, {
+      siteKey: "site-key",
+      apiBaseUrl: API,
+      now: () => NOW,
+      assessmentDelayMs: 0,
+    });
   });
   return widget!;
 }
@@ -61,7 +65,7 @@ describe("a new session", () => {
   it("sends its signals, then asks for the decision, and shows nothing on allow", async () => {
     const mounted = await start();
 
-    expect(urls()).toEqual([SESSIONS, SIGNALS, DECISION]);
+    expect(urls()).toEqual([SESSIONS, SIGNALS, ASSESS]);
     const batch = (await (fetchMock.mock.calls[1]?.[0] as Request).json()) as {
       signals: { type: string }[];
     };
@@ -70,8 +74,7 @@ describe("a new session", () => {
   });
 
   it("shows the checkbox on challenge", async () => {
-    answers[DECISION] = () =>
-      json(200, { decision: "challenge", state: "challenge_required", expires_at: LATER });
+    answers[ASSESS] = () => json(200, { decision: "challenge", state: "challenge_required" });
 
     const mounted = await start();
 
@@ -79,13 +82,12 @@ describe("a new session", () => {
   });
 
   it("shows the temporary block with the minutes left on block", async () => {
-    answers[DECISION] = () =>
-      json(200, { decision: "block", state: "blocked", expires_at: BLOCK_END });
+    answers[ASSESS] = () => json(200, { decision: "block", state: "blocked" });
 
     const mounted = await start();
 
     expect(ui(mounted).getByRole("heading", { name: "Temporarily blocked" })).toBeInTheDocument();
-    expect(ui(mounted).getByText("Try again in 15 minutes")).toBeInTheDocument();
+    expect(ui(mounted).getByText("Try again in 10 minutes")).toBeInTheDocument();
     expect(ui(mounted).getByText(/contact the site owner/)).toBeInTheDocument();
   });
 
@@ -94,7 +96,7 @@ describe("a new session", () => {
     ["no live session", () => json(401, { detail: "No live session" })],
     ["a network error", () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("stays hidden and logs when the decision fails with %s", async (_, answer) => {
-    answers[DECISION] = answer;
+    answers[ASSESS] = answer;
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const mounted = await start();
@@ -105,24 +107,16 @@ describe("a new session", () => {
 });
 
 describe("a restored session", () => {
-  it.each([
-    ["challenge_required", LATER, "checkbox"],
-    ["blocked", BLOCK_END, "blocked"],
-  ])(
-    "shows a %s session from its state without a decision request",
-    async (state, expires, view) => {
-      answers[SESSIONS] = () => json(200, { state, expires_at: expires });
+  it("shows a blocked session with the minutes left, without an assessment", async () => {
+    answers[SESSIONS] = () => json(200, { state: "blocked", expires_at: "2026-11-30T12:07:30Z" });
 
-      const mounted = await start();
+    const mounted = await start();
 
-      expect(urls()).toEqual([SESSIONS]);
-      expect(mounted.shadowRoot.querySelector("[data-state]")?.getAttribute("data-state")).toBe(
-        view === "checkbox" ? "challenge" : "blocked",
-      );
-    },
-  );
+    expect(urls()).toEqual([SESSIONS]);
+    expect(ui(mounted).getByText("Try again in 8 minutes")).toBeInTheDocument();
+  });
 
-  it("shows nothing for a verified session", async () => {
+  it("shows nothing for a verified session, without an assessment", async () => {
     answers[SESSIONS] = () => json(200, { state: "verified", expires_at: LATER });
 
     const mounted = await start();
@@ -130,6 +124,36 @@ describe("a restored session", () => {
     expect(urls()).toEqual([SESSIONS]);
     expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull();
   });
+
+  it("assesses a session still waiting for its check again", async () => {
+    answers[SESSIONS] = () => json(200, { state: "challenge_required", expires_at: LATER });
+    answers[ASSESS] = () => json(200, { decision: "challenge", state: "challenge_required" });
+
+    const mounted = await start();
+
+    expect(urls()).toEqual([SESSIONS, SIGNALS, ASSESS]);
+    expect(ui(mounted).getByRole("checkbox", { name: /not a robot/i })).toBeInTheDocument();
+  });
+});
+
+it("waits before the initial assessment and asks at the initial stage", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  let started: Promise<MountedWidget> | undefined;
+  await act(async () => {
+    started = startWidget(script, { siteKey: "site-key", apiBaseUrl: API, now: () => NOW });
+  });
+  await vi.waitFor(() => expect(urls()).toEqual([SESSIONS]));
+
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(urls()).toEqual([SESSIONS]);
+  await vi.advanceTimersByTimeAsync(1);
+  await act(async () => {
+    widget = await started;
+  });
+
+  expect(urls()).toEqual([SESSIONS, SIGNALS, ASSESS]);
+  expect(await (fetchMock.mock.calls[2]?.[0] as Request).json()).toEqual({ stage: "initial" });
+  vi.useRealTimers();
 });
 
 it("stays hidden and asks for no decision when no session can be opened", async () => {

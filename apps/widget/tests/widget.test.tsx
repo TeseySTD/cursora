@@ -216,14 +216,14 @@ describe("widget states", () => {
 
   it("tells a risk block apart from used-up attempts", async () => {
     const { shadowRoot } = await mount({
-      view: { state: "blocked", reason: "risk", retryInMinutes: 15 },
+      view: { state: "blocked", reason: "risk", retryInMinutes: 10 },
     });
     const ui = query(shadowRoot);
 
     expect(ui.getByRole("alert")).toBeInTheDocument();
     expect(ui.getByRole("heading", { name: "Temporarily blocked" })).toBeInTheDocument();
     expect(ui.getByText("Access is paused")).toBeInTheDocument();
-    expect(ui.getByText("Try again in 15 minutes")).toBeInTheDocument();
+    expect(ui.getByText("Try again in 10 minutes")).toBeInTheDocument();
     expect(ui.getByText(/Try again later or contact the site owner/)).toBeInTheDocument();
     expect(ui.queryByText(/failed attempts/i)).toBeNull();
     // Retrying cannot help before the block ends, and no support link was given.

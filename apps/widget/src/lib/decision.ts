@@ -1,21 +1,31 @@
 import {
-  riskRequestDecision,
+  riskAssess,
+  type AssessRequest,
+  type AssessResponse,
   type Decision,
-  type DecisionResponse,
   type SessionState,
 } from "@cursora/api-client";
 
 import type { WidgetView } from "@/Widget";
 
+/** A block lasts 10 minutes (MVP decisions D6). */
+export const BLOCK_MINUTES = 10;
+
 /**
- * Asks the API for the Risk Engine's decision on the session in the cookie.
+ * Asks the API to assess the session in the cookie at `stage`; at the checkbox the buffered
+ * signals go with it.
  *
  * Throws on any answer but 2xx (401: no live session) and on network errors; the caller decides
  * what the visitor sees then.
  */
-export async function requestDecision(apiBaseUrl: string): Promise<DecisionResponse> {
-  const { data, response } = await riskRequestDecision({
+export async function requestAssessment(
+  apiBaseUrl: string,
+  stage: AssessRequest["stage"],
+  signals?: AssessRequest["signals"],
+): Promise<AssessResponse> {
+  const { data, response } = await riskAssess({
     baseUrl: apiBaseUrl,
+    body: signals ? { stage, signals } : { stage },
     credentials: "include",
   });
   if (data) return data;
@@ -32,23 +42,24 @@ export function minutesUntil(expiresAt: string, now: number): number {
 }
 
 /**
- * What the visitor sees for a decision: nothing on `allow` (no friction, NFR-1), the checkbox on
- * `challenge`, a temporary-block message with the minutes left on `block`.
+ * What the visitor sees for a fresh decision: nothing on `allow` (no friction, NFR-1), the
+ * checkbox on `challenge`, the temporary-block message on `block`.
  */
-export function viewForDecision(decision: Decision, expiresAt: string, now: number): WidgetView {
+export function viewForDecision(decision: Decision): WidgetView {
   switch (decision) {
     case "allow":
       return { state: "hidden" };
     case "challenge":
       return { state: "checkbox" };
     case "block":
-      return { state: "blocked", reason: "risk", retryInMinutes: minutesUntil(expiresAt, now) };
+      return { state: "blocked", reason: "risk", retryInMinutes: BLOCK_MINUTES };
   }
 }
 
 /**
- * What the visitor sees for a session restored from the cookie, which already has a decision.
- * Undefined for a `new` session: it still needs one.
+ * What the visitor sees for a session restored from the cookie that needs no assessment
+ * (MVP decisions, section 7): nothing when `verified`, the block with the minutes left when
+ * `blocked`. Undefined for `new` and `challenge_required`, which are assessed again.
  */
 export function viewForSession(
   state: SessionState,
@@ -56,13 +67,12 @@ export function viewForSession(
   now: number,
 ): WidgetView | undefined {
   switch (state) {
-    case "new":
-      return undefined;
     case "verified":
-      return viewForDecision("allow", expiresAt, now);
-    case "challenge_required":
-      return viewForDecision("challenge", expiresAt, now);
+      return { state: "hidden" };
     case "blocked":
-      return viewForDecision("block", expiresAt, now);
+      return { state: "blocked", reason: "risk", retryInMinutes: minutesUntil(expiresAt, now) };
+    case "new":
+    case "challenge_required":
+      return undefined;
   }
 }

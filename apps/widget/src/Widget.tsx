@@ -13,7 +13,7 @@ import { useModal } from "@/lib/modal";
 
 /**
  * Why a session is blocked: the Risk Engine's `block` decision, or used-up CAPTCHA attempts.
- * Both last 15 minutes and apply to the session only (BR-19).
+ * Both apply to the session only, never to the IP (MVP decisions D6, D7).
  */
 export type BlockReason = "risk" | "attempts";
 

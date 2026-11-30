@@ -1,7 +1,10 @@
-import { requestDecision, viewForDecision, viewForSession } from "./lib/decision";
+import { requestAssessment, viewForDecision, viewForSession } from "./lib/decision";
 import { createSessionLink } from "./lib/session";
 import { createApiTransport } from "./lib/signals";
 import { mountWidget, type MountedWidget } from "./mount";
+
+/** The initial assessment runs 3 s after the widget starts (MVP decisions D11). */
+export const INITIAL_ASSESSMENT_DELAY_MS = 3000;
 
 export interface StartOptions {
   siteKey: string;
@@ -9,24 +12,35 @@ export interface StartOptions {
   apiBaseUrl: string;
   /** The current time in ms, for the minutes left of a block. */
   now?: () => number;
+  /** How long to collect signals before the initial assessment. */
+  assessmentDelayMs?: number;
 }
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Mounts the widget after `script`, opens the visitor's session and shows what its decision
- * calls for. Resolves with the mounted widget once the view is settled.
+ * calls for (MVP decisions, section 7). Resolves with the mounted widget once the view is
+ * settled.
  *
- * A new session first sends the signals buffered so far, so the assessment sees the widget's
- * `env` signal, then asks for the decision. A session restored from the cookie already has one:
- * its state decides the view without a new request.
+ * A `verified` or `blocked` session restored from the cookie is shown from its state. Any other
+ * session collects signals for a few seconds, sends what is buffered (so the assessment sees the
+ * widget's `env` signal) and asks for the initial assessment.
  *
- * TODO(team): when the assessment runs (OQ-19). v0 asks right after the page loads; asking just
- * before the protected action would see more behaviour.
+ * TODO(team): D11 also starts the assessment on the first protected-form submit, if that comes
+ * earlier, and the widget is to send `X-Cursora-Site-Key` (D2); both belong to the widget state
+ * machine (T8). The checkbox click (stage `checkbox`) is T8 as well.
  * TODO(team): fail-open or fail-closed (OQ-11). If no session or no decision can be obtained,
  * the widget stays hidden (fail-open) and logs the error; there is no request timeout.
  */
 export async function startWidget(
   script: HTMLScriptElement,
-  { siteKey, apiBaseUrl, now = Date.now }: StartOptions,
+  {
+    siteKey,
+    apiBaseUrl,
+    now = Date.now,
+    assessmentDelayMs = INITIAL_ASSESSMENT_DELAY_MS,
+  }: StartOptions,
 ): Promise<MountedWidget> {
   // TODO(team): mount position — right after the <script> tag, or into an explicit container?
   // One session request at a time, shared with the signal transport: batches wait for it, a
@@ -54,10 +68,11 @@ export async function startWidget(
     return widget;
   }
 
+  await wait(assessmentDelayMs);
   await widget.flushSignals();
   try {
-    const { decision, expires_at } = await requestDecision(apiBaseUrl);
-    widget.setView(viewForDecision(decision, expires_at, now()));
+    const { decision } = await requestAssessment(apiBaseUrl, "initial");
+    widget.setView(viewForDecision(decision));
   } catch (error) {
     console.error("[cursora] could not get a decision", error);
   }
