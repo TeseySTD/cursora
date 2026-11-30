@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet } from "react-router";
 
 import { Separator } from "@/components/ui/separator";
+import { Toaster } from "@/components/ui/sonner";
 
 const NAV = [
   { to: "/", label: "Sites", end: true },
-  { to: "/sites/demo/settings", label: "Site settings", end: false },
   { to: "/statistics", label: "Statistics", end: false },
 ];
 
@@ -45,6 +45,7 @@ export function AppLayout() {
       </aside>
       <main className="flex-1 p-8">
         <Outlet />
+        <Toaster />
       </main>
     </div>
   );
