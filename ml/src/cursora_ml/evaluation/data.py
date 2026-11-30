@@ -45,12 +45,15 @@ class Featurized:
         return len(self.y)
 
 
-def read_jsonl(path: Path, limit: int | None = None) -> Iterator[Record]:
+def read_jsonl(path: Path, limit: int | None = None, *, seed: int = 0) -> Iterator[Record]:
+    """Yield records; with ``limit`` a seeded random sample, since the files may be ordered."""
     with path.open() as f:
-        for i, line in enumerate(f):
-            if limit is not None and i >= limit:
-                return
-            yield json.loads(line)
+        lines = f.readlines()
+    if limit is not None and limit < len(lines):
+        keep = np.sort(np.random.default_rng(seed).choice(len(lines), size=limit, replace=False))
+        lines = [lines[i] for i in keep]
+    for line in lines:
+        yield json.loads(line)
 
 
 def generate_bots(n: int, seed: int) -> list[Record]:
@@ -98,6 +101,8 @@ def featurize(humans: Sequence[Record], bots: Sequence[Record], *, window_s: flo
 def load_split(
     split: str, args: argparse.Namespace, *, bot_seed: int
 ) -> tuple[Featurized, list[Record], list[Record]]:
-    humans = list(read_jsonl(Path(args.humans_dir) / f"{split}.jsonl", args.max_humans))
+    humans = list(
+        read_jsonl(Path(args.humans_dir) / f"{split}.jsonl", args.max_humans, seed=bot_seed)
+    )
     bots = generate_bots(args.bots_per_split, bot_seed)
     return featurize(humans, bots, window_s=args.window_s), humans, bots

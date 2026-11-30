@@ -32,6 +32,7 @@ from cursora_ml.evaluation.metrics import (
     Estimate,
     bootstrap,
     ece,
+    pr_auc,
     reliability,
     threshold_for_fpr,
 )
@@ -57,7 +58,7 @@ LOG_FIELDS = [
 def git_commit() -> str:
     try:
         out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+            ["git", "describe", "--always", "--dirty"], capture_output=True, text=True, check=True
         )
         return out.stdout.strip()
     except OSError, subprocess.CalledProcessError:
@@ -91,6 +92,7 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
     }
 
     results: dict[str, Any] = {}
+    val_pr_auc: dict[str, float] = {}
     served: dict[str, TrajectoryModel] = {}
     for raw in ladder(seed):
         raw.fit(train.X, train.y)
@@ -127,9 +129,11 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
             res["importances"] = raw.importances()
         results[raw.name] = res
         served[raw.name] = model
+        val_pr_auc[raw.name] = pr_auc(val.y, model.proba(val.X), thr)
 
     learned = ("isolation_forest", "random_forest")
-    best = max(learned, key=lambda n: results[n]["metrics"]["pr_auc"].value)
+    # Select on validation only: the test split must not influence which model is released.
+    best = max(learned, key=lambda n: val_pr_auc[n])
     commit = git_commit()
     model = served[best]
     model.version = f"{best}-{commit}"
@@ -162,7 +166,7 @@ def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         "model_version": model.version,
         "latency_p95_ms": p95_ms,
         "errors": errors,
-        "checks": checks(results[best], p95_ms),
+        "checks": checks(results[best], p95_ms, results["rules_only"]["metrics"]["pr_auc"].value),
         "_model": model,
     }
 
@@ -189,11 +193,10 @@ def error_analysis(test: Featurized, p: np.ndarray, thr: float) -> dict[str, Any
     }
 
 
-def checks(res: dict[str, Any], p95_ms: float) -> dict[str, dict[str, Any]]:
+def checks(res: dict[str, Any], p95_ms: float, rules_pr_auc: float) -> dict[str, dict[str, Any]]:
     m = res["metrics"]
     slice_fpr = {k: v for k, v in res["fpr_by_input"].items() if k != "bot"}
     worst_slice = max((v.value for v in slice_fpr.values()), default=float("nan"))
-    rules_pr_auc = None  # filled by the caller (needs the rules_only row)
     return {
         "M-1 bot recall ≥ 0.90": {
             "value": m["recall"].value,
@@ -202,7 +205,10 @@ def checks(res: dict[str, Any], p95_ms: float) -> dict[str, dict[str, Any]]:
         "M-2 human FPR ≤ 0.05": {"value": m["fpr"].value, "pass": m["fpr"].value <= M2_MAX_FPR},
         "M-3 FPR per input ≤ 0.08": {"value": worst_slice, "pass": worst_slice <= M3_MAX_SLICE_FPR},
         "M-4 ECE ≤ 0.05": {"value": m["ece"].value, "pass": m["ece"].value <= M4_MAX_ECE},
-        "M-5 PR-AUC > rules_only": {"value": m["pr_auc"].value, "pass": rules_pr_auc},
+        "M-5 PR-AUC > rules_only": {
+            "value": m["pr_auc"].value,
+            "pass": m["pr_auc"].value > rules_pr_auc,
+        },
         "NFR-1 p95 latency ≤ 20 ms": {"value": p95_ms, "pass": p95_ms <= NFR1_MAX_P95_MS},
     }
 
@@ -351,10 +357,6 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
     args = build_parser().parse_args(argv)
     r = evaluate(args)
-    rules = r["results"]["rules_only"]["metrics"]["pr_auc"].value
-    m5 = r["checks"]["M-5 PR-AUC > rules_only"]
-    m5["pass"] = m5["value"] > rules
-
     out = Path(args.out_dir)
     (out / "reports").mkdir(parents=True, exist_ok=True)
     (out / "reports" / f"{r['run_id']}.md").write_text(render_markdown(r))
