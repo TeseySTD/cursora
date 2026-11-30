@@ -28,6 +28,10 @@ services:
       # Only our Nginx may report the client IP (X-Forwarded-For); a request from any other peer,
       # e.g. on the published dev port 8000, is seen with its own address (CAPTHCA-47).
       CURSORA_TRUSTED_PROXIES: 10.213.47.10
+      # The demo is served over plain http on localhost:8081, where a Secure cookie is not sent
+      # by every client. Set both back (true / lax or none) behind https.
+      CURSORA_SESSION_COOKIE_SECURE: ${CURSORA_SESSION_COOKIE_SECURE:-false}
+      CURSORA_SESSION_COOKIE_SAMESITE: ${CURSORA_SESSION_COOKIE_SAMESITE:-lax}
     depends_on:
       postgres:
         condition: service_healthy
@@ -42,16 +46,17 @@ services:
         ipv4_address: 10.213.47.10
     ports:
       - "${CURSORA_HTTP_PORT:-8080}:8080" # Cursora: admin, /api/, /widget/
-      - "${ORIGIN_HTTP_PORT:-8081}:8081" # sample protected customer site
+      - "${ORIGIN_HTTP_PORT:-8081}:8081" # demo customer site: /, /protected/
     depends_on:
       api:
         condition: service_healthy
       origin:
         condition: service_started
 
-  # Placeholder customer backend; replaced by the demo site later.
+  # The demo customer backend: a static "Demo shop" with a protected page (infra/demo-site).
   origin:
-    image: traefik/whoami:v1.12.0
+    build:
+      context: ../demo-site
 
 networks:
   default:

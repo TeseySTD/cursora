@@ -32,4 +32,6 @@ COPY infra/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY infra/nginx/conf.d/ /etc/nginx/conf.d/
 COPY --from=build /src/apps/admin/dist/ /usr/share/nginx/html/admin/
 COPY --from=build /src/apps/widget/dist/widget.js /usr/share/nginx/html/widget/widget.js
+# Pages the demo customer site (port 8081) serves from the gate: challenge and blocked.
+COPY infra/nginx/html/ /usr/share/nginx/html/cursora/
 EXPOSE 8080 8081

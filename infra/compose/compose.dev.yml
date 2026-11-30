@@ -20,6 +20,7 @@ services:
       - -c
       - >-
         alembic upgrade head &&
+        python scripts/create_site.py --demo &&
         exec uvicorn cursora_api.main:create_app --factory --host 0.0.0.0 --port 8000
         --no-proxy-headers --root-path /api --reload --reload-dir /src/apps/api/src --reload-dir /src/packages/features/src
     ports:

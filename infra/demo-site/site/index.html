@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Demo shop</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 40rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+      }
+      a.button {
+        display: inline-block;
+        padding: 0.6rem 1.2rem;
+        background: #111;
+        color: #fff;
+        border-radius: 0.4rem;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Demo shop</h1>
+    <p>A sample customer site protected by Cursora. Browsing is open to everyone.</p>
+    <p><a class="button" href="/protected/">Place the order</a></p>
+    <!-- The widget derives its API base as ../api from its own src: /cursora/api/ here. -->
+    <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+  </body>
+</html>
