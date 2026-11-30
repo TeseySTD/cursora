@@ -44,7 +44,7 @@ flowchart LR
   config are left from the earlier design and are replaced by token verification.
 - **API**: a modular monolith, one module per bounded context (`tenant`, `sessions`, `risk`,
   `gate`, `insights`). `RiskEvaluator` is pure and deterministic. It combines rules, the
-  site's sensitivity (0–100) and an optional ML score into allow / challenge / block.
+  site's sensitivity (0вЂ“100) and an optional ML score into allow / challenge / block.
 - **cursora-features**: a single feature-extraction implementation used for both serving
   (api) and training (ml).
 - **Admin**: sites (domain, allowed origins, keys), one sensitivity value per site and
@@ -55,7 +55,7 @@ flowchart LR
 
 | Table             | Module   | Holds                                                                                                                                                                                                   |
 | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sites`           | tenant   | Domain, allowed origins, unique public site key, SHA-256 hash of the secret key (the secret itself is shown once), sensitivity 0–100.                                                                   |
+| `sites`           | tenant   | Domain, allowed origins, unique public site key, SHA-256 hash of the secret key (the secret itself is shown once), sensitivity 0вЂ“100.                                                                 |
 | `widget_sessions` | sessions | The session id from the HttpOnly cookie, its site, state (`new` / `challenge_required` / `verified` / `blocked`), `expires_at`, the keyed hash of the client IP (never the address) and the User-Agent. |
 | `signal_batches`  | sessions | One widget batch of behavioural signals as JSONB, with its session id and site.                                                                                                                         |
 | `decisions`       | risk     | One Risk Engine assessment: decision, score, optional ML score, the sensitivity in force and the client's /24 or /48 prefix, never the full IP.                                                         |
@@ -119,12 +119,12 @@ Every assessment is stored in `decisions` with its stage, the ids of the fired r
 and nothing is assessed. The behavioural rules wait for `extract_features` (T3) and the ML score
 for the model (T12); until then the request rules and the `webdriver` flag decide.
 
-| Session state        | Assessment request does                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `new`                | Assess and record; `allow` → `verified`, `challenge` → `challenge_required`, `block` → `blocked` |
-| `challenge_required` | Assess and record again; at `initial` never better than `challenge`                              |
-| `verified`           | Answer `allow` from the state, no new assessment                                                 |
-| `blocked`            | Answer `block` from the state, no new assessment                                                 |
+| Session state        | Assessment request does                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `new`                | Assess and record; `allow` в†’ `verified`, `challenge` в†’ `challenge_required`, `block` в†’ `blocked` |
+| `challenge_required` | Assess and record again; at `initial` never better than `challenge`                                    |
+| `verified`           | Answer `allow` from the state, no new assessment                                                       |
+| `blocked`            | Answer `block` from the state, no new assessment                                                       |
 
 A block moves `expires_at` to 10 minutes after the assessment and sets the cookie again to expire
 with it, so when it ends the next page load simply gets a new session. It applies to the session
@@ -135,3 +135,32 @@ on `allow`, the checkbox on `challenge` and a temporary-block message with the m
 cannot be obtained, the widget stays hidden (OQ-11).
 
 Open decisions (status codes, signals, rules, thresholds) are marked `TODO(team)` in the code.
+
+## Run the demo
+
+`docker compose -f infra/compose/compose.yml up --build` starts everything; the api applies the
+migrations and the idempotent demo-site seed (`demo-site-key`) on start. The demo shop is
+http://localhost:8081/ (`infra/demo-site`), Nginx mounts the API and the widget same-origin under
+`/cursora/` and gates `/protected/` ([MVP decisions](mvp-decisions.md) D1-D4, D8). In a browser:
+open `/protected/`, you are sent to `/cursora/challenge?next=/protected/`, the widget fires the
+`cursora:verified` event once the session is verified and the page moves on to `next`.
+
+Checking it by hand (`J` is a cookie jar):
+
+```sh
+curl -i localhost:8081/                          # 200, contains the widget <script data-site-key=...>
+curl -i localhost:8081/protected/                # 302 -> /cursora/challenge?next=/protected/
+curl -i -c J -X POST -H 'Content-Type: application/json' -d '{"site_key":"demo-site-key"}'   localhost:8081/cursora/api/v1/sessions         # 201 + Set-Cookie: cursora_session=...
+curl -i -b J localhost:8081/protected/           # still 302: the session is `new`
+SID=$(awk '/cursora_session/ {print $7}' J)
+PSQL="docker compose -f infra/compose/compose.yml exec -T postgres psql -U cursora -d cursora"
+$PSQL -c "update widget_sessions set state='verified' where id='$SID'"
+curl -i -b J localhost:8081/protected/           # 200, "Secret page"
+$PSQL -c "update widget_sessions set state='blocked' where id='$SID'"
+curl -i -b J localhost:8081/protected/           # 403, the static blocked page
+docker compose -f infra/compose/compose.yml exec nginx nginx -t
+```
+
+The demo runs over plain http, so compose sets `CURSORA_SESSION_COOKIE_SECURE=false` (override
+both cookie variables behind https). The challenge page shows the widget like any other page:
+starting it directly in the checkbox state is part of the widget state machine (T8).

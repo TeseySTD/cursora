@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verification</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 30rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Please confirm you're human</h1>
+    <p>You will continue to the page you asked for right after the check.</p>
+    <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+    <script>
+      // Only a same-site absolute path is followed: "/x" yes, "//evil.test" and "http://..." no.
+      var next = new URLSearchParams(location.search).get("next");
+      var target =
+        next && next.charAt(0) === "/" && next.charAt(1) !== "/" && next.charAt(1) !== "\\"
+          ? next
+          : "/";
+      window.addEventListener("cursora:verified", function () {
+        location.replace(target);
+      });
+    </script>
+  </body>
+</html>

@@ -106,6 +106,39 @@ describe("a new session", () => {
   });
 });
 
+describe("the verified event", () => {
+  const listener = vi.fn();
+  beforeEach(() => window.addEventListener("cursora:verified", listener));
+  afterEach(() => {
+    window.removeEventListener("cursora:verified", listener);
+    listener.mockClear();
+  });
+
+  it("fires when the initial assessment allows", async () => {
+    await start();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires for a verified session restored from the cookie", async () => {
+    answers[SESSIONS] = () => json(200, { state: "verified", expires_at: LATER });
+
+    await start();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire on challenge or block", async () => {
+    answers[ASSESS] = () => json(200, { decision: "challenge", state: "challenge_required" });
+    await start();
+    act(() => widget?.unmount());
+    answers[ASSESS] = () => json(200, { decision: "block", state: "blocked" });
+    await start();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe("a restored session", () => {
   it("shows a blocked session with the minutes left, without an assessment", async () => {
     answers[SESSIONS] = () => json(200, { state: "blocked", expires_at: "2026-11-30T12:07:30Z" });

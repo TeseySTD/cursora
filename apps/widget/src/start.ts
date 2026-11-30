@@ -16,6 +16,11 @@ export interface StartOptions {
   assessmentDelayMs?: number;
 }
 
+/** Fired on `window` once the visitor's session is verified, so the host page can move on. */
+export const VERIFIED_EVENT = "cursora:verified";
+
+const announceVerified = () => window.dispatchEvent(new CustomEvent(VERIFIED_EVENT));
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -42,7 +47,7 @@ export async function startWidget(
     assessmentDelayMs = INITIAL_ASSESSMENT_DELAY_MS,
   }: StartOptions,
 ): Promise<MountedWidget> {
-  // TODO(team): mount position — right after the <script> tag, or into an explicit container?
+  // TODO(team): mount position вЂ” right after the <script> tag, or into an explicit container?
   // One session request at a time, shared with the signal transport: batches wait for it, a
   // batch rejected for a lost session (401) opens a new one instead of being retried
   // (CAPTHCA-17 AC4), and an unknown site key stops collection for good.
@@ -65,6 +70,7 @@ export async function startWidget(
   const restored = viewForSession(opened.state, opened.expires_at, now());
   if (restored) {
     widget.setView(restored);
+    if (opened.state === "verified") announceVerified();
     return widget;
   }
 
@@ -73,6 +79,7 @@ export async function startWidget(
   try {
     const { decision } = await requestAssessment(apiBaseUrl, "initial");
     widget.setView(viewForDecision(decision));
+    if (decision === "allow") announceVerified();
   } catch (error) {
     console.error("[cursora] could not get a decision", error);
   }
