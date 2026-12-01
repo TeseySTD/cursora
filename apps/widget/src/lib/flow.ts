@@ -57,6 +57,9 @@ export const VERIFIED_EVENT = "cursora:verified";
 
 const announceVerified = () => window.dispatchEvent(new CustomEvent(VERIFIED_EVENT));
 
+/** How long the "verified" confirmation stays on screen before the widget hides itself. */
+export const VERIFIED_VISIBLE_MS = 1500;
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -76,7 +79,17 @@ export function createFlow({
   now,
   mode = "default",
 }: FlowOptions): WidgetFlow {
-  const show = (view: WidgetView) => widget.setView(view);
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const show = (view: WidgetView) => {
+    // Any newer view replaces a pending auto-hide of the confirmation.
+    clearTimeout(hideTimer);
+    widget.setView(view);
+  };
+  // The confirmation after a visitor's own action: shown briefly, then it gets out of the way.
+  const showVerified = () => {
+    show({ state: "verified" });
+    hideTimer = setTimeout(() => widget.setView({ state: "hidden" }), VERIFIED_VISIBLE_MS);
+  };
   let challengeId: number | undefined;
 
   const flow: WidgetFlow = {
@@ -115,7 +128,7 @@ export function createFlow({
         switch (decision) {
           case "allow":
             // The visitor acted, so confirm it instead of vanishing as on an initial allow.
-            show({ state: "verified" });
+            showVerified();
             announceVerified();
             break;
           case "challenge":
@@ -148,8 +161,12 @@ export function createFlow({
       show({ state: "loading" });
       try {
         const answer = await answerChallenge(apiBaseUrl, challengeId, trajectory);
-        show(viewForAnswer(answer));
-        if (answer.decision === "allow") announceVerified();
+        if (answer.decision === "allow") {
+          showVerified();
+          announceVerified();
+        } else {
+          show(viewForAnswer(answer));
+        }
       } catch (error) {
         // The route expired (2 minutes) or was replaced: give the visitor a new one.
         if (error instanceof ChallengeGoneError) return flow.challenge();
