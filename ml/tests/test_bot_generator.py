@@ -2,8 +2,11 @@ import itertools
 import json
 from pathlib import Path
 
+import pytest
+
 from cursora_ml.bot_generator.generate_bot_dataset import (
     BOT_TYPES,
+    LIFT_PROB,
     build_parser,
     generate_dataset,
     main,
@@ -40,11 +43,32 @@ def test_bot_mix_limits_types() -> None:
     assert {s["botType"] for s in sessions} == {"linear_bot"}
 
 
-def test_sessions_chain_several_moves_with_the_button_lifted_between() -> None:
-    for s in _sessions("--bot-mix", "bezier_bot:1"):
-        down = [t["isDown"] for t in s["tickInputs"]]
-        strokes = sum(1 for a, b in itertools.pairwise(down) if b and not a) + down[0]
-        assert strokes >= 2
+def _releases(session: dict) -> int:
+    down = [t["isDown"] for t in session["tickInputs"]]
+    return sum(1 for a, b in itertools.pairwise(down) if a and not b)
+
+
+def test_sessions_chain_several_moves() -> None:
+    # One move lasts at most --max-duration (2.5 s); a session is at least 3.5 s.
+    assert all(s["duration"] > 2600 for s in _sessions("--bot-mix", "bezier_bot:1"))
+
+
+def test_button_releases_per_game_are_human_like() -> None:
+    args = build_parser().parse_args(["-n", "600", "--seed", "3"])
+    releases: dict[str, list[int]] = {}
+    for s in generate_dataset(args):
+        releases.setdefault(s["gameType"], []).append(_releases(s))
+    mean = {game: sum(v) / len(v) for game, v in releases.items()}
+    # Humans: sheep-herding 3.77, thread-the-needle 0.07, polygon-stacking 2.94 per session.
+    assert 3.0 < mean["sheep-herding"] < 4.5
+    assert mean["thread-the-needle"] < 0.3
+    assert 2.2 < mean["polygon-stacking"] < 3.7
+
+
+def test_lift_prob_one_lifts_the_button_in_every_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(LIFT_PROB, "sheep-herding", 1.0)
+    for s in _sessions("--game-types", "sheep-herding", "--bot-mix", "bezier_bot:1"):
+        assert _releases(s) >= 1
 
 
 def test_single_move_keeps_the_legacy_one_stroke_session() -> None:
