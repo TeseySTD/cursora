@@ -11,7 +11,7 @@ See [docs/architecture.md](docs/architecture.md) for the components and request 
 
 ## Quick start
 
-Prerequisites: Node.js 24 (see `.nvmrc`, ≥ 22.22.1 works), [uv](https://docs.astral.sh/uv/),
+Prerequisites: Node.js 24 (see `.nvmrc`, в‰Ґ 22.22.1 works), [uv](https://docs.astral.sh/uv/),
 Docker. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
@@ -33,13 +33,13 @@ A busy port makes the server exit instead of moving to another port. To use othe
 
 Full stack in Docker: `pnpm docker:up`
 
-| URL                                    | What                                           |
-| -------------------------------------- | ---------------------------------------------- |
-| http://localhost:8080/                 | Admin panel                                    |
-| http://localhost:8080/api/docs         | API                                            |
-| http://localhost:8080/widget/widget.js | Widget bundle                                  |
-| http://localhost:8081/protected/       | Sample site behind the old `auth_request` gate |
-| http://localhost:8081/                 | Sample site, unprotected                       |
+| URL                                    | What                                    |
+| -------------------------------------- | --------------------------------------- |
+| http://localhost:8080/                 | Admin panel                             |
+| http://localhost:8080/api/docs         | API                                     |
+| http://localhost:8080/widget/widget.js | Widget bundle                           |
+| http://localhost:8081/protected/       | Demo shop page behind the Cursora gate  |
+| http://localhost:8081/                 | Demo shop, unprotected, with the widget |
 
 Before pushing, run `pnpm check`.
 

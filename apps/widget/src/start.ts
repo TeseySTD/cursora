@@ -3,6 +3,8 @@ import { createSessionLink } from "./lib/session";
 import { createApiTransport } from "./lib/signals";
 import { mountWidget, type MountedWidget } from "./mount";
 
+export { VERIFIED_EVENT } from "./lib/flow";
+
 /** The initial assessment runs 3 s after the widget starts (MVP decisions D11). */
 export const INITIAL_ASSESSMENT_DELAY_MS = 3000;
 

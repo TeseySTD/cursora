@@ -40,6 +40,15 @@ export interface WidgetFlow {
   answer(trajectory: TrajectoryPoint[]): Promise<void>;
 }
 
+/**
+ * Fired on `window` once the visitor's session is verified, so the host page can move on: on an
+ * initial `allow`, for a verified session restored from the cookie, and after a passed checkbox or
+ * route challenge.
+ */
+export const VERIFIED_EVENT = "cursora:verified";
+
+const announceVerified = () => window.dispatchEvent(new CustomEvent(VERIFIED_EVENT));
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -60,6 +69,7 @@ export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): W
       const restored = viewForSession(opened.state, opened.expires_at, now());
       if (restored) {
         show(restored);
+        if (opened.state === "verified") announceVerified();
         return;
       }
 
@@ -68,6 +78,7 @@ export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): W
       try {
         const { decision } = await requestAssessment(apiBaseUrl, "initial");
         show(viewForDecision(decision));
+        if (decision === "allow") announceVerified();
       } catch (error) {
         console.error("[cursora] could not get a decision", error);
       }
@@ -82,6 +93,7 @@ export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): W
           case "allow":
             // The visitor acted, so confirm it instead of vanishing as on an initial allow.
             show({ state: "verified" });
+            announceVerified();
             break;
           case "challenge":
             await flow.challenge();
@@ -112,7 +124,9 @@ export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): W
       if (challengeId === undefined) return;
       show({ state: "loading" });
       try {
-        show(viewForAnswer(await answerChallenge(apiBaseUrl, challengeId, trajectory)));
+        const answer = await answerChallenge(apiBaseUrl, challengeId, trajectory);
+        show(viewForAnswer(answer));
+        if (answer.decision === "allow") announceVerified();
       } catch (error) {
         // The route expired (2 minutes) or was replaced: give the visitor a new one.
         if (error instanceof ChallengeGoneError) return flow.challenge();

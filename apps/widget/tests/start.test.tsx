@@ -121,6 +121,39 @@ describe("a new session", () => {
   });
 });
 
+describe("the verified event", () => {
+  const listener = vi.fn();
+  beforeEach(() => window.addEventListener("cursora:verified", listener));
+  afterEach(() => {
+    window.removeEventListener("cursora:verified", listener);
+    listener.mockClear();
+  });
+
+  it("fires when the initial assessment allows", async () => {
+    await start();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires for a verified session restored from the cookie", async () => {
+    answers[SESSIONS] = () => json(200, { state: "verified", expires_at: LATER });
+
+    await start();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire on challenge or block", async () => {
+    answers[ASSESS] = () => json(200, { decision: "challenge", state: "challenge_required" });
+    await start();
+    act(() => widget?.unmount());
+    answers[ASSESS] = () => json(200, { decision: "block", state: "blocked" });
+    await start();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe("a restored session", () => {
   it("shows a blocked session with the minutes left, without an assessment", async () => {
     answers[SESSIONS] = () => json(200, { state: "blocked", expires_at: "2026-11-30T12:07:30Z" });
@@ -198,6 +231,8 @@ async function tick(afterCheck: () => Promise<Response>): Promise<MountedWidget>
 
 describe("the checkbox", () => {
   it("sends the click, then asks at the checkbox stage, and confirms on allow", async () => {
+    const verified = vi.fn();
+    window.addEventListener("cursora:verified", verified);
     const mounted = await tick(() => json(200, { decision: "allow", state: "verified" }));
 
     await waitFor(() =>
@@ -210,6 +245,9 @@ describe("the checkbox", () => {
     };
     expect(clickBatch.signals.map((signal) => signal.type)).toContain("click");
     expect(await (fetchMock.mock.calls[4]?.[0] as Request).json()).toEqual({ stage: "checkbox" });
+    // The host page (e.g. the gate's challenge page) moves on once the checkbox verifies.
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
   });
 
   it("shows the temporary block on block", async () => {
@@ -268,14 +306,18 @@ describe("the route challenge", () => {
 
   it("sends the drag to the challenge and confirms on allow", async () => {
     answers[ANSWER] = () => json(200, { decision: "allow", state: "verified", attempts_left: 3 });
+    const verified = vi.fn();
     const mounted = await challenged();
     await showsRoute(mounted);
+    window.addEventListener("cursora:verified", verified);
 
     await dragRoute(mounted);
 
     await waitFor(() =>
       expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
     );
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
     const answer = fetchMock.mock.calls.find(([input]) => (input as Request).url === ANSWER);
     const { trajectory } = (await (answer?.[0] as Request).json()) as {
       trajectory: { x: number; y: number }[];
