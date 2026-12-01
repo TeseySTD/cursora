@@ -20,6 +20,10 @@ ml/data/*
 !ml/data/.gitkeep
 ml/models/*
 !ml/models/.gitkeep
+# The shipped random forest and its metadata (docs/mvp-decisions.md, D12): retrain with
+# `pnpm ml:train` and commit both together.
+!ml/models/rf.joblib
+!ml/models/rf.json
 __marimo__/
 
 # Env

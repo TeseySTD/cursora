@@ -9,15 +9,18 @@ The saved object is a plain ``sklearn.ensemble.RandomForestClassifier`` fitted o
 with the columns of ``FEATURE_NAMES``, so its ``feature_names_in_`` states the input contract and
 loading it needs only scikit-learn. ``predict_proba(X)[:, 1]`` is the bot probability.
 
-From the repo root:
+Next to the model it writes ``rf.json`` (scikit-learn version, feature names, validation
+metrics). Commit both together. From the repo root (``pnpm ml:data && pnpm ml:train``):
 
   uv run --package cursora-ml python -m cursora_ml.training.train_rf \\
       --humans-dir ml/data/captchasolve30k --max-humans 5000 --seed 42
 """
 
 import argparse
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,7 @@ import joblib
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score, roc_auc_score
 
@@ -36,6 +40,7 @@ from cursora_ml.evaluation.data import (
     generate_bots,
     read_jsonl,
 )
+from cursora_ml.training.download import DATASET_REVISION
 from cursora_ml.training.signals import record_to_signals
 
 
@@ -95,6 +100,29 @@ def report(model: RandomForestClassifier, data: Dataset) -> dict[str, Any]:
     }
 
 
+def metadata(
+    metrics: dict[str, Any], *, seed: int, max_humans: int | None, trained_at: datetime
+) -> dict[str, Any]:
+    """The sidecar ``rf.json`` the API reads before it trusts ``rf.joblib``: the scikit-learn
+    version the pickle needs, the feature contract and the validation metrics to log."""
+    return {
+        "sklearn_version": sklearn.__version__,
+        "trained_at": trained_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "seed": seed,
+        "max_humans": max_humans,
+        "dataset_revision": DATASET_REVISION,
+        "feature_names": list(FEATURE_NAMES),
+        "validation": {
+            "roc_auc": metrics["roc_auc"],
+            "pr_auc": metrics["pr_auc"],
+            "recall_at_0_5": metrics["recall@0.5"],
+            "fpr_at_0_5": metrics["fpr@0.5"],
+        },
+        "n_humans": metrics["n_humans"],
+        "n_bots": metrics["n_bots"],
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -115,9 +143,14 @@ def main(argv: Sequence[str] | None = None) -> dict[str, Any]:
 
     path = Path(args.model_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, path)
+    joblib.dump(model, path, compress=3)
+    meta_path = path.with_suffix(".json")
+    meta = metadata(
+        metrics, seed=args.seed, max_humans=args.max_humans, trained_at=datetime.now(UTC)
+    )
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
-    print(f"saved {path}")
+    print(f"saved {path} and {meta_path}")
     for name, value in metrics.items():
         if name != "importances":
             print(
