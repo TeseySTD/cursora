@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { VERIFIED_VISIBLE_MS } from "@/lib/flow";
 import type { MountedWidget } from "@/mount";
 import { startWidget } from "@/start";
 
@@ -436,6 +437,26 @@ describe("challenge mode", () => {
     expect(stages).toEqual(["checkbox"]);
     expect(verified).toHaveBeenCalledOnce();
     window.removeEventListener("cursora:verified", verified);
+  });
+
+  it("hides the confirmation again after a moment", async () => {
+    const mounted = await startChallenge();
+
+    await act(async () => {
+      await userEvent.click(ui(mounted).getByRole("checkbox", { name: /not a robot/i }));
+    });
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
+    );
+
+    // Real timers: the confirmation lasts VERIFIED_VISIBLE_MS, then the widget renders nothing.
+    await waitFor(
+      () =>
+        expect(
+          ui(mounted).queryByRole("heading", { name: "Access restored" }),
+        ).not.toBeInTheDocument(),
+      { timeout: VERIFIED_VISIBLE_MS + 1500 },
+    );
   });
 
   it("fires the verified event at once for a verified session", async () => {
