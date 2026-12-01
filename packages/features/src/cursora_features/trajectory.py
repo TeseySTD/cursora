@@ -4,8 +4,9 @@ One function used by the notebooks, the evaluation script and (later) the API, s
 serving compute features the same way (Transform pattern, CAPTHCA-50).
 
 Input is a list of ticks ``{"x", "y", ...}`` sampled at a fixed rate ``tick_hz``, on the
-200x200 logical grid of CaptchaSolve30k. Human sessions are 240 Hz and may repeat the same raw
-sample on consecutive ticks (``sampleIndex``); generator bots are 60 Hz without ``sampleIndex``.
+200x200 logical grid of CaptchaSolve30k. Human sessions and generator bots are 240 Hz ticks
+that may repeat the same raw sample on consecutive ticks (``sampleIndex``); older bot files
+without ``sampleIndex`` are 60 Hz, one sample per tick.
 Both are reduced to their distinct samples and resampled to one common rate before any feature
 is computed (DR-5), so the sampling rate itself cannot tell humans and bots apart.
 """
