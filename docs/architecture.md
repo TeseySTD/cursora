@@ -106,8 +106,9 @@ IP hash in the last minute, the widget's `webdriver` flag, the session's behavio
 and hands them to the pure `RiskEvaluator`:
 
 1. Each rule in `risk/rules/` that applies at the stage and fires adds its weight; the score is
-   the sum clamped to [0, 1]. At the checkbox and challenge stages an ML score, once served, is
-   mixed in as `0.6 * rules + 0.4 * ml`.
+   the sum clamped to [0, 1]. At the route CAPTCHA stage (`challenge`) the ML score of the committed
+   random forest (`risk/ml_sklearn.py`) is mixed in as `0.6 * rules + 0.4 * ml`; it is stored in
+   `decisions.ml_score`, and without a model the rules decide alone.
 2. The site's sensitivity sets `challenge_at = 0.60 - 0.40 * s/100` and
    `block_at = 0.95 - 0.25 * s/100`; a higher sensitivity is never more lenient.
 3. A `challenge_required` session is never let through by a new initial assessment (a reload);
@@ -116,8 +117,9 @@ and hands them to the pure `RiskEvaluator`:
 Every assessment is stored in `decisions` with its stage, the ids of the fired rules
 (`reasons`), the sensitivity in force and the client's /24 or /48 prefix. The response is only
 `{decision, state}`, never the score, the rules or the session id; no live session gives `401`
-and nothing is assessed. The behavioural rules wait for `extract_features` (T3) and the ML score
-for the model (T12); until then the request rules and the `webdriver` flag decide.
+and nothing is assessed. The model is loaded once at startup from `CURSORA_ML_MODEL_PATH`; a missing or
+incompatible model (another scikit-learn version, other feature names) is logged and the API goes
+on with rules only.
 
 | Session state        | Assessment request does                                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |

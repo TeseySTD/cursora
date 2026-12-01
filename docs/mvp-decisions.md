@@ -21,7 +21,7 @@ visitor opens demo site → widget → Risk Engine decision → (checkbox → ro
 | D9  | Admin                              | **No auth**, one seeded site. Admin edits only sensitivity. Users/projects/roles are post-MVP.                                                                                                                        |
 | D10 | Fingerprint / reputation           | **Dropped from MVP.** Only `webdriver` flag and UA are used. IP is stored only as an HMAC hash (`CURSORA_HMAC_SECRET`).                                                                                               |
 | D11 | Initial assessment timing          | Widget calls initial assessment **3 s** after start (or on first protected-form submit, whichever is earlier).                                                                                                        |
-| D12 | ML                                 | In-process `RandomForestClassifier` loaded with `joblib` from `CURSORA_ML_MODEL_PATH`. Missing file / exception → `ml_score=None`, rules only. ML is used only at `checkbox` and `challenge` stages.                  |
+| D12 | ML                                 | In-process `RandomForestClassifier` loaded with `joblib` from `CURSORA_ML_MODEL_PATH`. Missing file / exception → `ml_score=None`, rules only. ML is used only at stage `challenge` (see below).                      |
 | D13 | Default sensitivity                | **50**.                                                                                                                                                                                                               |
 
 ## 2. Data model (one Alembic migration)
@@ -98,7 +98,11 @@ Score = clamp(sum of fired rule weights, 0, 1). `reasons` stores the ids of fire
 | `constant_speed`        | checkbox, challenge | `n_moves >= 10 and speed_cv < 0.1`                                                                         | 0.2    |
 | `too_fast_page`         | checkbox            | `duration_ms < 1000`                                                                                       | 0.3    |
 
-With ML (`checkbox`/`challenge` only): `score = 0.6 * rules + 0.4 * ml_score`.
+With ML (stage `challenge` only): `score = 0.6 * rules + 0.4 * ml_score`. The model is trained on
+CaptchaSolve30k drags in 200x200 grid units, and only the route CAPTCHA answer is measured in those units
+(the `frame` path of `AssessmentService`); the checkbox's page-level signals are CSS pixels, so scoring them
+would be noise. `ml_score` is stored in `decisions.ml_score`; `reasons` stays rule ids only. The model and its
+`rf.json` are committed (`ml/models/`), retrained with `pnpm ml:data && pnpm ml:train`.
 
 Sensitivity `s` → thresholds (`SensitivityMapper`):
 
