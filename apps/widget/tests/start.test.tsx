@@ -305,6 +305,18 @@ describe("the route challenge", () => {
     expect(urls().filter((url) => url === CHALLENGES)).toHaveLength(2);
   });
 
+  it("uses up no attempt when the route was followed but still looked suspicious", async () => {
+    answers[ANSWER] = () =>
+      json(200, { decision: "challenge", state: "challenge_required", attempts_left: 3 });
+    const mounted = await challenged();
+    await showsRoute(mounted);
+
+    await dragRoute(mounted);
+
+    await waitFor(() => expect(ui(mounted).getByText(/3 retries remain/)).toBeInTheDocument());
+    expect(ui(mounted).queryByText(/Attempt \d of 3/)).toBeNull();
+  });
+
   it("shows the block for used-up attempts", async () => {
     answers[ANSWER] = () => json(200, { decision: "block", state: "blocked", attempts_left: 0 });
     const mounted = await challenged();

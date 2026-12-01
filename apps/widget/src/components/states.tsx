@@ -113,9 +113,13 @@ export function FailedState({
           </IconBadge>
           <div>
             <p className="text-[13px] font-bold">Your answer didn&apos;t match</p>
-            <p className="text-[11px]">
-              Attempt {attempt} of {maxAttempts}
-            </p>
+            {/* 0 when the route was followed but the visitor still looked suspicious: no attempt
+                was used up (BR-18). TODO(team): its own copy instead of "didn't match". */}
+            {attempt > 0 && (
+              <p className="text-[11px]">
+                Attempt {attempt} of {maxAttempts}
+              </p>
+            )}
           </div>
         </div>
         <p className="text-[11px]">
