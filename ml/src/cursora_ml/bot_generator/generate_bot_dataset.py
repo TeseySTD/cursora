@@ -8,8 +8,9 @@ Bot types (increasing realism):
                 + optional overshoot-and-correct near the target
 
 A session is a chain of moves (the bot solving the whole game, not one stroke) with the button
-lifted between moves. Its length is drawn from a log-normal fit of the CaptchaSolve30k session
-lengths, so session length cannot tell bots and humans apart (CAPTHCA-58).
+lifted between some moves, as often as humans lift it in the same game (CAPTHCA-60). Its length
+is drawn from a log-normal fit of the CaptchaSolve30k session lengths, so session length cannot
+tell bots and humans apart (CAPTHCA-58).
 
 Pointer positions are produced at ``--sample-hz`` (60 Hz, like the human pointer samples) and
 written as physics ticks at ``--tick-hz`` (240 Hz, as in CaptchaSolve30k): each sample is held
@@ -40,6 +41,13 @@ type BotFn = Callable[[random.Random, Point, Point, int, int, float], list[Tick]
 
 BOT_TYPES = ["linear_bot", "noisy_bot", "bezier_bot"]
 GAME_TYPES = ["sheep-herding", "thread-the-needle", "polygon-stacking"]
+
+# Human releases per session, 2000 CaptchaSolve30k test sessions: sheep-herding 3.77,
+# thread-the-needle 0.07, polygon-stacking 2.94; divided by the about 9.5 rests per bot session.
+LIFT_PROB = {"sheep-herding": 0.40, "thread-the-needle": 0.008, "polygon-stacking": 0.31}
+"""Chance that the button is lifted in the rest between two moves, per game type. Fitted so
+bots release the button about as often as CaptchaSolve30k humans of the same game (CAPTHCA-60);
+otherwise the number of clicks alone tells bots and humans apart. Unknown games use the mean."""
 
 
 # ---------------------------------------------------------------- helpers
@@ -255,12 +263,16 @@ def sample_session_ms(rng: random.Random, args: argparse.Namespace) -> float:
     return clamp(ms, args.min_session_ms, args.max_session_ms)
 
 
-def generate_session(rng: random.Random, bot: str, args: argparse.Namespace) -> list[Tick]:
+def generate_session(
+    rng: random.Random, bot: str, args: argparse.Namespace, game: str = ""
+) -> list[Tick]:
     """Pointer samples at ``sample_hz``: moves chained until the session reaches its length.
 
-    Between moves the button is up and the pointer rests, as when a person picks the next
-    target; a scripted ``linear_bot`` always rests for the same time.
+    Between moves the pointer rests, as when a person picks the next target, and the button is
+    lifted with the game's :data:`LIFT_PROB`; a scripted ``linear_bot`` always rests for the
+    same time.
     """
+    lift_prob = LIFT_PROB.get(game, sum(LIFT_PROB.values()) / len(LIFT_PROB))
     gen = GENERATORS[bot]
     a, b = sample_endpoints(rng, args)
     # Fixed endpoints only make sense for one stroke, so that mode keeps the legacy session.
@@ -272,6 +284,9 @@ def generate_session(rng: random.Random, bot: str, args: argparse.Namespace) -> 
     samples: list[Tick] = []
     while True:
         move = gen(rng, a, b, sample_duration(rng, a, b, args), args.sample_hz, args.grid)
+        # The button is held through a move: the lifts come from the rests alone, so the
+        # number of clicks follows LIFT_PROB (noisy_bot's re-clicks stay in --single-move).
+        move = [{**sample, "isDown": True} for sample in move]
         samples.extend(move[1:] if samples else move)  # a move starts where the last one ended
         if len(samples) / args.sample_hz * 1000.0 >= target_ms:
             # the last move may overrun the target; it never overruns the hard maximum
@@ -280,7 +295,7 @@ def generate_session(rng: random.Random, bot: str, args: argparse.Namespace) -> 
             gap_ms = (args.min_gap + args.max_gap) / 2
         else:
             gap_ms = rng.uniform(args.min_gap, args.max_gap)
-        rest = {**samples[-1], "isDown": False}
+        rest = {**samples[-1], "isDown": rng.random() >= lift_prob}
         samples.extend(dict(rest) for _ in range(round(gap_ms / 1000.0 * args.sample_hz)))
         a, b = b, sample_next_point(rng, b, args)
 
@@ -306,11 +321,13 @@ def generate_dataset(args: argparse.Namespace) -> list[Session]:
     data: list[Session] = []
     for idx in range(args.num_samples):
         bot = rng.choices(names, weights)[0]
-        ticks = to_physics_ticks(generate_session(rng, bot, args), args.sample_hz, args.tick_hz)
+        game = rng.choice(games)
+        samples = generate_session(rng, bot, args, game)
+        ticks = to_physics_ticks(samples, args.sample_hz, args.tick_hz)
         data.append(
             {
                 "index": idx,
-                "gameType": rng.choice(games),
+                "gameType": game,
                 "label": "bot",
                 "botType": bot,
                 "duration": round(len(ticks) / args.tick_hz * 1000),
