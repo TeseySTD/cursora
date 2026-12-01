@@ -10,7 +10,7 @@ from email.utils import format_datetime
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from support.risk import InMemoryDecisionRepository
+from support.risk import HUMAN_MOVES, InMemoryDecisionRepository
 from support.sessions import FakeClock, InMemorySessionRepository, session_cookie, with_session
 from support.tenant import InMemorySiteRepository
 
@@ -101,8 +101,8 @@ def _store_webdriver(rows: InMemorySessionRepository, session: WidgetSession) ->
             session_id=session.id,
             site_id=session.site_id,
             received_at=NOW,
-            payload={"t": 1.0, "signals": [ENV_WEBDRIVER]},
-            signal_count=1,
+            payload={"t": 1200.0, "signals": [ENV_WEBDRIVER, *HUMAN_MOVES]},
+            signal_count=1 + len(HUMAN_MOVES),
         )
     )
 
@@ -133,7 +133,7 @@ async def test_high_risk_visitor_is_blocked_for_10_minutes(
     client: AsyncClient, session: WidgetSession, decisions: InMemoryDecisionRepository
 ) -> None:
     # Signals sent with the checkbox count too.
-    body = {"stage": "checkbox", "signals": [ENV_WEBDRIVER]}
+    body = {"stage": "checkbox", "signals": [ENV_WEBDRIVER, *HUMAN_MOVES]}
 
     response = await client.post(URL, json=body, headers={**with_session(session.id), **SCRIPTED})
 

@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
+from support.risk import HUMAN_MOVES
 from support.sessions import session_cookie
 
 from cursora_api.modules.risk.decision import AssessmentStage, Decision
@@ -46,7 +47,9 @@ async def test_automated_visitor_is_blocked_and_the_assessment_recorded(
     created = await visitor.post("/v1/sessions", json={"site_key": site.site_key})
     assert created.status_code == 201
     session_id = session_cookie(created).value
-    stored = await visitor.post("/v1/sessions/signals", json={"t": 500, "signals": [ENV]})
+    stored = await visitor.post(
+        "/v1/sessions/signals", json={"t": 1300, "signals": [ENV, *HUMAN_MOVES]}
+    )
     assert stored.status_code == 204
 
     response = await visitor.post(
@@ -103,6 +106,7 @@ async def test_rate_counts_assessments_of_every_session_of_the_ip(
     for _ in range(21):
         visitor.cookies.clear()
         await visitor.post("/v1/sessions", json={"site_key": site.site_key})
+        await visitor.post("/v1/sessions/signals", json={"t": 1300, "signals": HUMAN_MOVES})
         last = await visitor.post("/v1/risk/assess", json={"stage": "initial"}, headers=headers)
         assert last.status_code == 200
 

@@ -64,19 +64,10 @@ class AssessOutcome:
     expiry_changed: bool
 
 
-def _features(
-    signals: Sequence[Mapping[str, Any]], request: Mapping[str, Any]
-) -> FeatureVector | None:
-    """The session's behavioural features, or None while they cannot be computed.
-
-    TODO(team): ``extract_features`` is still a stub (T3); until it lands the behavioural rules
-    stay silent and the decision rests on the request rules and the webdriver flag.
-    """
+def _features(signals: Sequence[Mapping[str, Any]], request: Mapping[str, Any]) -> FeatureVector:
+    """The session's behavioural features (docs/mvp-decisions.md, section 4)."""
     ordered = sorted(signals, key=lambda signal: float(signal.get("t", 0.0)))
-    try:
-        return extract_features({"signals": ordered, "request": request})
-    except NotImplementedError:
-        return None
+    return extract_features({"signals": ordered, "request": request})
 
 
 class AssessmentService:
