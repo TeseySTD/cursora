@@ -1,6 +1,8 @@
+import type { ChallengeResponse, TrajectoryPoint } from "@cursora/api-client";
 import { useRef } from "react";
 
 import { CARD_TITLE_ID } from "@/components/card";
+import { RouteChallengeState } from "@/components/route-challenge";
 import {
   BlockedState,
   CheckboxState,
@@ -28,6 +30,7 @@ export type WidgetView =
   | { state: "verifying" }
   | { state: "checkbox" }
   | { state: "loading" }
+  | { state: "captcha"; challenge: ChallengeResponse }
   | { state: "verified" }
   | { state: "failed"; attempt: number; maxAttempts: number }
   | { state: "blocked"; retryInMinutes: number; reason?: BlockReason };
@@ -35,6 +38,8 @@ export type WidgetView =
 /** Visitor actions the widget reports. */
 export interface WidgetActions {
   onCheck?: () => void;
+  /** The visitor finished dragging along the route: their trajectory, for the server to check. */
+  onAnswer?: (trajectory: TrajectoryPoint[]) => void;
   onTryAgain?: () => void;
   onTryAnotherWay?: () => void;
   onRetry?: () => void;
@@ -98,6 +103,15 @@ function renderView(view: WidgetView, actions: WidgetActions) {
       return <CheckboxState onCheck={actions.onCheck} />;
     case "loading":
       return <LoadingState />;
+    case "captcha":
+      // Keyed by the challenge, so a new route starts from a fresh, unanswered canvas.
+      return (
+        <RouteChallengeState
+          key={view.challenge.id}
+          challenge={view.challenge}
+          onAnswer={actions.onAnswer}
+        />
+      );
     case "verified":
       return <VerifiedState />;
     case "failed":

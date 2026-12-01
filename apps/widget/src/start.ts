@@ -17,12 +17,12 @@ export interface StartOptions {
 }
 
 /**
- * Mounts the widget after `script`, opens the visitor's session and shows what its decision
+ * Mounts the widget after `script` (any element in the dev harness), opens the visitor's session and shows what its decision
  * calls for, then follows the visitor's actions (`lib/flow.ts`). Resolves with the mounted
  * widget once the initial view is settled.
  */
 export async function startWidget(
-  script: HTMLScriptElement,
+  script: Element,
   {
     siteKey,
     apiBaseUrl,
@@ -45,6 +45,10 @@ export async function startWidget(
       signalTransport: createApiTransport(apiBaseUrl, session),
       // Only called after the mount, once `flow` exists.
       onCheck: (signalsSent) => void flow.check(signalsSent),
+      onAnswer: (trajectory) => void flow.answer(trajectory),
+      onTryAgain: () => void flow.challenge(),
+      // Restores the session: the block with the minutes left, or a fresh assessment once over.
+      onRetry: () => void flow.start(0),
     },
     "afterend",
   );

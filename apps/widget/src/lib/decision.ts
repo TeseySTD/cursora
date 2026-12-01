@@ -10,6 +10,11 @@ import type { WidgetView } from "@/Widget";
 
 /** A block lasts 10 minutes (MVP decisions D6). */
 export const BLOCK_MINUTES = 10;
+/**
+ * Failed CAPTCHA answers before the session is blocked (MVP decisions D7). The API sends only the
+ * attempts left, so the widget needs the total for "Attempt 2 of 3".
+ */
+export const MAX_ATTEMPTS = 3;
 
 /**
  * Asks the API to assess the session in the cookie at `stage`; at the checkbox the buffered
