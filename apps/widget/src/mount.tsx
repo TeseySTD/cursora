@@ -8,7 +8,12 @@ import { Widget, type WidgetActions, type WidgetView } from "@/Widget";
 
 export const HOST_TAG = "cursora-widget";
 
-export interface MountOptions extends WidgetActions {
+export interface MountOptions extends Omit<WidgetActions, "onCheck"> {
+  /**
+   * The checkbox was ticked. `signalsSent` settles once the API answered or the batch was dropped
+   * (it never rejects).
+   */
+  onCheck?: (signalsSent: Promise<void>) => void;
   siteKey: string;
   /** What to show first. TODO(team): initial view once the API drives it. */
   view?: WidgetView;
@@ -77,8 +82,8 @@ export function mountWidget(
             onCheck={() => {
               // The checkbox click sends the accumulated signals right away (BR-14). The click
               // itself is already buffered: the collector listens in the capture phase.
-              void signals.flush();
-              onCheck?.();
+              const signalsSent = signals.flush();
+              onCheck?.(signalsSent);
             }}
           />
         </PortalContainerProvider>

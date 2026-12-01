@@ -8,8 +8,18 @@ import {
 
 import type { WidgetView } from "@/Widget";
 
-/** A block lasts 10 minutes (MVP decisions D6). */
+/**
+ * A block lasts 10 minutes (MVP decisions D6), as the API's BLOCK_DURATION does.
+ * TODO(team): BR-19 (2026-11-02) sets 15 minutes for every block; change the API first, then this.
+ */
 export const BLOCK_MINUTES = 10;
+/**
+ * Failed CAPTCHA answers before the session is blocked (MVP decisions D7). The API sends only the
+ * attempts left, so the widget needs the total for "Attempt 2 of 3".
+ */
+// TODO(team): BR-18 (2026-11-02) sets 5 attempts while the API's MAX_ATTEMPTS is 3; change the
+// API first, then this, so the count shown matches the block.
+export const MAX_ATTEMPTS = 3;
 
 /**
  * Asks the API to assess the session in the cookie at `stage`; at the checkbox the buffered

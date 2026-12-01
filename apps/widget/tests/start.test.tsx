@@ -1,4 +1,5 @@
-import { within } from "@testing-library/react";
+import { fireEvent, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,11 +10,23 @@ const API = "https://cursora.test/api";
 const SESSIONS = `${API}/v1/sessions`;
 const SIGNALS = `${API}/v1/sessions/signals`;
 const ASSESS = `${API}/v1/risk/assess`;
+const CHALLENGES = `${API}/v1/challenges`;
+const ANSWER = `${API}/v1/challenges/7/answer`;
+const CHALLENGE = {
+  id: 7,
+  width: 320,
+  height: 160,
+  tolerance: 22,
+  route: [
+    [20, 20],
+    [300, 140],
+  ],
+};
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 const LATER = "2026-11-30T12:30:00Z";
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
-let answers: Record<string, () => Promise<Response>>;
+let answers: Record<string, (request: Request) => Promise<Response>>;
 let script: HTMLScriptElement;
 let widget: MountedWidget | undefined;
 
@@ -26,8 +39,10 @@ beforeEach(() => {
     [ASSESS]: () => json(200, { decision: "allow", state: "verified" }),
   };
   fetchMock = vi.fn<typeof fetch>((input) => {
-    const url = (input as Request).url;
-    return answers[url]?.() ?? Promise.reject(new Error(`unexpected ${url}`));
+    const request = input as Request;
+    return (
+      answers[request.url]?.(request) ?? Promise.reject(new Error(`unexpected ${request.url}`))
+    );
   });
   vi.stubGlobal("fetch", fetchMock);
   script = document.body.appendChild(document.createElement("script"));
@@ -197,4 +212,185 @@ it("stays hidden and asks for no decision when no session can be opened", async 
 
   expect(urls()).toEqual([SESSIONS]);
   expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull();
+});
+
+// The initial assessment asks for the checkbox; `afterCheck` answers the checkbox stage.
+async function tick(afterCheck: () => Promise<Response>): Promise<MountedWidget> {
+  answers[ASSESS] = async (request) => {
+    const { stage } = (await request.clone().json()) as { stage: string };
+    return stage === "initial"
+      ? json(200, { decision: "challenge", state: "challenge_required" })
+      : afterCheck();
+  };
+  const mounted = await start();
+  await act(async () => {
+    await userEvent.click(ui(mounted).getByRole("checkbox", { name: /not a robot/i }));
+  });
+  return mounted;
+}
+
+describe("the checkbox", () => {
+  it("sends the click, then asks at the checkbox stage, and confirms on allow", async () => {
+    const verified = vi.fn();
+    window.addEventListener("cursora:verified", verified);
+    const mounted = await tick(() => json(200, { decision: "allow", state: "verified" }));
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
+    );
+    // Session, initial batch and assessment, then the batch with the click before the assessment.
+    expect(urls().slice(3)).toEqual([SIGNALS, ASSESS]);
+    const clickBatch = (await (fetchMock.mock.calls[3]?.[0] as Request).json()) as {
+      signals: { type: string }[];
+    };
+    expect(clickBatch.signals.map((signal) => signal.type)).toContain("click");
+    expect(await (fetchMock.mock.calls[4]?.[0] as Request).json()).toEqual({ stage: "checkbox" });
+    // The host page (e.g. the gate's challenge page) moves on once the checkbox verifies.
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
+  });
+
+  it("shows the temporary block on block", async () => {
+    const mounted = await tick(() => json(200, { decision: "block", state: "blocked" }));
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Temporarily blocked" })).toBeInTheDocument(),
+    );
+    expect(ui(mounted).getByText("Access is paused")).toBeInTheDocument();
+  });
+
+  it("hides the widget and logs when the decision fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const mounted = await tick(() => json(500, { detail: "boom" }));
+
+    await waitFor(() => expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull());
+    expect(error).toHaveBeenCalledWith("[cursora] could not get a decision", expect.any(Error));
+  });
+});
+
+describe("the route challenge", () => {
+  beforeEach(() => {
+    answers[CHALLENGES] = () => json(200, CHALLENGE);
+    // No canvas in jsdom; the canvas is shown at its own size, so client = canvas pixels.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 320, height: 160 }),
+    );
+  });
+
+  const challenged = () =>
+    tick(() => json(200, { decision: "challenge", state: "challenge_required" }));
+
+  async function showsRoute(mounted: MountedWidget) {
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("img", { name: /path to follow/i })).toBeInTheDocument(),
+    );
+  }
+
+  async function dragRoute(mounted: MountedWidget) {
+    const canvas = ui(mounted).getByRole("img", { name: /path to follow/i });
+    await act(async () => {
+      fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
+      fireEvent.pointerMove(canvas, { clientX: 160, clientY: 80, pointerId: 1 });
+      fireEvent.pointerUp(canvas, { clientX: 300, clientY: 140, pointerId: 1 });
+    });
+  }
+
+  it("shows a route when the checkbox still asks for a challenge", async () => {
+    const mounted = await challenged();
+
+    await showsRoute(mounted);
+    expect(urls().at(-1)).toBe(CHALLENGES);
+  });
+
+  it("sends the drag to the challenge and confirms on allow", async () => {
+    answers[ANSWER] = () => json(200, { decision: "allow", state: "verified", attempts_left: 3 });
+    const verified = vi.fn();
+    const mounted = await challenged();
+    await showsRoute(mounted);
+    window.addEventListener("cursora:verified", verified);
+
+    await dragRoute(mounted);
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
+    );
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
+    const answer = fetchMock.mock.calls.find(([input]) => (input as Request).url === ANSWER);
+    const { trajectory } = (await (answer?.[0] as Request).json()) as {
+      trajectory: { x: number; y: number }[];
+    };
+    expect(trajectory.map(({ x, y }) => [x, y])).toEqual([
+      [20, 20],
+      [160, 80],
+      [300, 140],
+    ]);
+  });
+
+  it("counts a failed answer and gives a new route on try again", async () => {
+    answers[ANSWER] = () =>
+      json(200, { decision: "challenge", state: "challenge_required", attempts_left: 2 });
+    const mounted = await challenged();
+    await showsRoute(mounted);
+
+    await dragRoute(mounted);
+    await waitFor(() => expect(ui(mounted).getByText("Attempt 1 of 3")).toBeInTheDocument());
+    // "Try another way" is in the backlog and the page offers no support link.
+    expect(ui(mounted).queryByRole("button", { name: "Try another way" })).toBeNull();
+    await act(async () => {
+      await userEvent.click(ui(mounted).getByRole("button", { name: "Try again" }));
+    });
+
+    await showsRoute(mounted);
+    expect(urls().filter((url) => url === CHALLENGES)).toHaveLength(2);
+  });
+
+  it("uses up no attempt when the route was followed but still looked suspicious", async () => {
+    answers[ANSWER] = () =>
+      json(200, { decision: "challenge", state: "challenge_required", attempts_left: 3 });
+    const mounted = await challenged();
+    await showsRoute(mounted);
+
+    await dragRoute(mounted);
+
+    await waitFor(() => expect(ui(mounted).getByText(/3 retries remain/)).toBeInTheDocument());
+    expect(ui(mounted).queryByText(/Attempt \d of 3/)).toBeNull();
+  });
+
+  it("shows the block for used-up attempts", async () => {
+    answers[ANSWER] = () => json(200, { decision: "block", state: "blocked", attempts_left: 0 });
+    const mounted = await challenged();
+    await showsRoute(mounted);
+
+    await dragRoute(mounted);
+
+    await waitFor(() =>
+      expect(ui(mounted).getByText("Too many failed attempts")).toBeInTheDocument(),
+    );
+  });
+
+  it("gives a new route when the answered one has expired", async () => {
+    answers[ANSWER] = () => json(409, { detail: "The challenge is not pending" });
+    const mounted = await challenged();
+    await showsRoute(mounted);
+
+    await dragRoute(mounted);
+
+    await waitFor(() => expect(urls().filter((url) => url === CHALLENGES)).toHaveLength(2));
+    await showsRoute(mounted);
+  });
+
+  it("hides the widget and logs when no route can be issued", async () => {
+    answers[CHALLENGES] = () => json(500, { detail: "boom" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const mounted = await challenged();
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("[cursora] could not get a challenge", expect.any(Error)),
+    );
+    expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull();
+  });
 });

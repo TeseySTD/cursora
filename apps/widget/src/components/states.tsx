@@ -113,9 +113,13 @@ export function FailedState({
           </IconBadge>
           <div>
             <p className="text-[13px] font-bold">Your answer didn&apos;t match</p>
-            <p className="text-[11px]">
-              Attempt {attempt} of {maxAttempts}
-            </p>
+            {/* 0 when the route was followed but the visitor still looked suspicious: no attempt
+                was used up (BR-18). TODO(team): its own copy instead of "didn't match". */}
+            {attempt > 0 && (
+              <p className="text-[11px]">
+                Attempt {attempt} of {maxAttempts}
+              </p>
+            )}
           </div>
         </div>
         <p className="text-[11px]">
@@ -124,15 +128,23 @@ export function FailedState({
             ? "One retry remains before verification is temporarily blocked."
             : `${retriesLeft} retries remain before verification is temporarily blocked.`}
         </p>
+        {/* Only links that lead somewhere: "Try another way" is in the backlog (BR-15) and the
+            host page may not offer support. */}
         <div className="flex items-center justify-between">
-          <LinkButton onClick={onTryAnotherWay}>Try another way</LinkButton>
+          {onTryAnotherWay ? (
+            <LinkButton onClick={onTryAnotherWay}>Try another way</LinkButton>
+          ) : (
+            <span />
+          )}
           <PrimaryButton disabled={retriesLeft <= 0} onClick={onTryAgain}>
             Try again
           </PrimaryButton>
         </div>
-        <LinkButton className="self-start" onClick={onContactSupport}>
-          Contact support
-        </LinkButton>
+        {onContactSupport && (
+          <LinkButton className="self-start" onClick={onContactSupport}>
+            Contact support
+          </LinkButton>
+        )}
       </Panel>
     </WidgetCard>
   );
@@ -189,7 +201,11 @@ export function BlockedState({
               ends.
             </p>
             <div className="flex items-center justify-between">
-              <LinkButton onClick={onContactSupport}>Contact support</LinkButton>
+              {onContactSupport ? (
+                <LinkButton onClick={onContactSupport}>Contact support</LinkButton>
+              ) : (
+                <span />
+              )}
               <SecondaryButton onClick={onRetry}>Retry</SecondaryButton>
             </div>
           </>
