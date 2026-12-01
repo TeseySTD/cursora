@@ -1,9 +1,10 @@
 import type { SiteResponse } from "@cursora/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
+import { PageBody, PageHeader } from "@/components/PageHeader";
 import { ErrorAlert, LoadingRows } from "@/components/QueryState";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -47,34 +48,64 @@ function SensitivityCard({ site }: { site: SiteResponse }) {
   };
 
   const { challengeAt, blockAt } = thresholds(sensitivity);
+  const bands = [
+    { decision: "Allow", range: `0%–${formatPercent(challengeAt)}`, effect: "Passes invisibly" },
+    {
+      decision: "Challenge",
+      range: `${formatPercent(challengeAt)}–${formatPercent(blockAt)}`,
+      effect: "Checkbox, then the route CAPTCHA",
+    },
+    { decision: "Block", range: `${formatPercent(blockAt)}–100%`, effect: "Temporarily blocked" },
+  ];
 
   return (
-    <Card className="max-w-xl">
+    <Card className="max-w-3xl">
       <CardHeader>
-        <CardTitle>{site.name}</CardTitle>
+        <CardTitle className="font-semibold">Sensitivity and thresholds</CardTitle>
         <CardDescription>
-          Site key: <code>{site.site_key}</code>
+          A higher sensitivity challenges and blocks at a lower risk score.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <Label id="sensitivity-label">Sensitivity</Label>
-          <span className="text-sm tabular-nums" data-testid="sensitivity-value">
-            {sensitivity}
-          </span>
+      <CardContent className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <Label id="sensitivity-label">Risk sensitivity (0–100)</Label>
+            <span
+              className="bg-primary text-primary-foreground rounded-md px-2 py-0.5 text-sm font-semibold tabular-nums"
+              data-testid="sensitivity-value"
+            >
+              {sensitivity}
+            </span>
+          </div>
+          <Slider
+            aria-labelledby="sensitivity-label"
+            min={SENSITIVITY_MIN}
+            max={SENSITIVITY_MAX}
+            step={1}
+            value={[sensitivity]}
+            onValueChange={([value]) => setDraft(value ?? SENSITIVITY_MIN)}
+            onValueCommit={([value]) => scheduleSave(value ?? SENSITIVITY_MIN)}
+          />
+          <div aria-hidden className="text-muted-foreground flex justify-between text-xs">
+            <span>{SENSITIVITY_MIN} · permissive</span>
+            <span>{SENSITIVITY_MAX} · strict</span>
+          </div>
         </div>
-        <Slider
-          aria-labelledby="sensitivity-label"
-          min={SENSITIVITY_MIN}
-          max={SENSITIVITY_MAX}
-          step={1}
-          value={[sensitivity]}
-          onValueChange={([value]) => setDraft(value ?? SENSITIVITY_MIN)}
-          onValueCommit={([value]) => scheduleSave(value ?? SENSITIVITY_MIN)}
-        />
+        <ul className="grid gap-3 sm:grid-cols-3" aria-label="Decision by risk score">
+          {bands.map((band) => (
+            <li
+              key={band.decision}
+              className="bg-muted/50 flex flex-col gap-1 rounded-lg border p-3"
+            >
+              <span className="text-xs font-semibold tracking-wide uppercase">{band.decision}</span>
+              <span className="text-lg font-bold tabular-nums">{band.range}</span>
+              <span className="text-muted-foreground text-xs">{band.effect}</span>
+            </li>
+          ))}
+        </ul>
         <p className="text-muted-foreground text-sm" data-testid="sensitivity-hint">
           Challenge from a risk score of {formatPercent(challengeAt)}, block from{" "}
-          {formatPercent(blockAt)}.
+          {formatPercent(blockAt)}. Changes are saved automatically.
         </p>
       </CardContent>
     </Card>
@@ -87,7 +118,31 @@ export function SiteSettingsPage() {
   const valid = Number.isInteger(id) && id > 0;
   const { data: site, isPending, isError } = useQuery({ ...siteQuery(id), enabled: valid });
 
-  if (!valid || isError) return <ErrorAlert what="the site" />;
-  if (isPending) return <LoadingRows />;
-  return <SensitivityCard key={site.id} site={site} />;
+  return (
+    <>
+      <PageHeader
+        title={site?.name ?? "Site settings"}
+        description={
+          site && (
+            <>
+              Site key: <code className="bg-muted rounded px-1.5 py-0.5">{site.site_key}</code>
+            </>
+          )
+        }
+      >
+        <Link to="/" className="text-sm underline-offset-4 hover:underline">
+          ← All sites
+        </Link>
+      </PageHeader>
+      <PageBody>
+        {!valid || isError ? (
+          <ErrorAlert what="the site" />
+        ) : isPending ? (
+          <LoadingRows />
+        ) : (
+          <SensitivityCard key={site.id} site={site} />
+        )}
+      </PageBody>
+    </>
+  );
 }
