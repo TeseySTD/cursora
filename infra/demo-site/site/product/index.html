@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Product - Demo shop</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/shop.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/">Demo shop</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/">Shop</a>
+          <a href="/cart/">Cart <span class="cart-count" data-cart-count>0</span></a>
+          <a href="/signin/">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <p><a href="/">&larr; Back to the shop</a></p>
+      <div id="product"></div>
+      <noscript><p>The shop needs JavaScript to show this product.</p></noscript>
+
+      <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">Protected by Cursora</div>
+    </footer>
+
+    <script>
+      (function () {
+        var root = document.getElementById("product");
+        var id = new URLSearchParams(location.search).get("id");
+        var p = Shop.find(id || "");
+
+        if (!p) {
+          root.appendChild(Shop.el("h1", "", "Product not found"));
+          root.appendChild(Shop.el("p", "lead", "We could not find that product."));
+          return;
+        }
+
+        document.title = p.name + " - Demo shop";
+        var wrap = Shop.el("div", "product");
+        wrap.appendChild(Shop.illustration(p));
+
+        var info = Shop.el("div");
+        info.appendChild(Shop.el("h1", "", p.name));
+        info.appendChild(Shop.el("p", "price", Shop.money(p.price)));
+        info.appendChild(Shop.el("p", "", p.description));
+
+        var field = Shop.el("div", "field");
+        var label = Shop.el("label", "", "Quantity");
+        label.htmlFor = "qty";
+        var qty = Shop.el("input", "qty");
+        qty.id = "qty";
+        qty.type = "number";
+        qty.min = "1";
+        qty.max = "99";
+        qty.value = "1";
+        qty.inputMode = "numeric";
+        field.appendChild(label);
+        field.appendChild(qty);
+        info.appendChild(field);
+
+        var status = Shop.el("p", "status");
+        status.setAttribute("role", "status");
+        status.setAttribute("aria-live", "polite");
+
+        var button = Shop.el("button", "button", "Add to cart");
+        button.type = "button";
+        button.addEventListener("click", function () {
+          var n = Math.min(Math.max(parseInt(qty.value, 10) || 1, 1), 99);
+          Shop.cart.add(p.id, n);
+          status.textContent = n + " × " + p.name + " added to cart.";
+        });
+        info.appendChild(button);
+        info.appendChild(status);
+
+        wrap.appendChild(info);
+        root.appendChild(wrap);
+      })();
+    </script>
+  </body>
+</html>

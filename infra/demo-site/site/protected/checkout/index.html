@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Order placed - Demo shop</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/shop.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/">Demo shop</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/">Shop</a>
+          <a href="/cart/">Cart <span class="cart-count" data-cart-count>0</span></a>
+          <a href="/signin/">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <h1>Order placed</h1>
+      <p class="lead" id="lead">
+        Thank you! You only see this page after Cursora has verified you.
+      </p>
+      <div id="order"></div>
+      <p><a class="button" href="/">Back to the shop</a></p>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">Protected by Cursora</div>
+    </footer>
+
+    <script>
+      (function () {
+        // A reload finds the cart already cleared, so the summary is kept as the last order.
+        var data = Shop.cart.lines(Shop.cart.get());
+        var number;
+        if (data.lines.length > 0) {
+          number = String(Math.floor(100000 + Math.random() * 900000));
+          Shop.saveOrder({ cart: Shop.cart.get(), number: number });
+          Shop.cart.clear();
+        } else {
+          var last = Shop.loadOrder();
+          if (last) {
+            data = Shop.cart.lines(last.cart);
+            number = last.number;
+          }
+        }
+
+        if (data.lines.length === 0) return;
+
+        document.getElementById("lead").textContent =
+          "Thank you! Order #" +
+          number +
+          " is confirmed. You only see this page after Cursora has verified you.";
+
+        var table = Shop.el("table", "summary");
+        var head = Shop.el("thead");
+        var hr = Shop.el("tr");
+        ["Item", "Qty", "Price"].forEach(function (t, i) {
+          var th = Shop.el("th", i ? "num" : "", t);
+          th.scope = "col";
+          hr.appendChild(th);
+        });
+        head.appendChild(hr);
+        table.appendChild(head);
+
+        var tbody = Shop.el("tbody");
+        data.lines.forEach(function (l) {
+          var tr = Shop.el("tr");
+          tr.appendChild(Shop.el("td", "", l.product.name));
+          tr.appendChild(Shop.el("td", "num", String(l.qty)));
+          tr.appendChild(Shop.el("td", "num", Shop.money(l.subtotal)));
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+
+        var foot = Shop.el("tfoot");
+        var fr = Shop.el("tr");
+        var th = Shop.el("th", "", "Total");
+        th.scope = "row";
+        th.colSpan = 2;
+        fr.appendChild(th);
+        fr.appendChild(Shop.el("td", "num", Shop.money(data.total)));
+        foot.appendChild(fr);
+        table.appendChild(foot);
+
+        document.getElementById("order").appendChild(table);
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cart - Demo shop</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/shop.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/">Demo shop</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/">Shop</a>
+          <a href="/cart/" aria-current="page"
+            >Cart <span class="cart-count" data-cart-count>0</span></a
+          >
+          <a href="/signin/">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <h1>Your cart</h1>
+      <div id="cart"></div>
+      <noscript><p>The shop needs JavaScript to show the cart.</p></noscript>
+
+      <form class="checkout-form" action="/protected/checkout/" method="get">
+        <!-- The widget mounts right after its script tag, so its checkbox sits above the button. -->
+        <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+        <button class="button" id="checkout" type="submit" disabled>Checkout</button>
+      </form>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">Protected by Cursora</div>
+    </footer>
+
+    <script>
+      (function () {
+        var root = document.getElementById("cart");
+        var checkout = document.getElementById("checkout");
+        var data = Shop.cart.lines(Shop.cart.get());
+
+        if (data.lines.length === 0) {
+          root.appendChild(Shop.el("p", "lead", "Your cart is empty."));
+          var back = Shop.el("a", "button secondary", "Continue shopping");
+          back.href = "/";
+          root.appendChild(back);
+          return;
+        }
+
+        var table = Shop.el("table", "summary");
+        var head = Shop.el("thead");
+        var hr = Shop.el("tr");
+        ["Item", "Qty", "Price"].forEach(function (t, i) {
+          var th = Shop.el("th", i ? "num" : "", t);
+          th.scope = "col";
+          hr.appendChild(th);
+        });
+        head.appendChild(hr);
+        table.appendChild(head);
+
+        var tbody = Shop.el("tbody");
+        data.lines.forEach(function (l) {
+          var tr = Shop.el("tr");
+          tr.appendChild(Shop.el("td", "", l.product.name));
+          tr.appendChild(Shop.el("td", "num", String(l.qty)));
+          tr.appendChild(Shop.el("td", "num", Shop.money(l.subtotal)));
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+
+        var foot = Shop.el("tfoot");
+        var fr = Shop.el("tr");
+        var th = Shop.el("th", "", "Total");
+        th.scope = "row";
+        th.colSpan = 2;
+        fr.appendChild(th);
+        fr.appendChild(Shop.el("td", "num", Shop.money(data.total)));
+        foot.appendChild(fr);
+        table.appendChild(foot);
+
+        root.appendChild(table);
+        checkout.disabled = false;
+      })();
+    </script>
+  </body>
+</html>
