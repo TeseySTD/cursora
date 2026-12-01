@@ -8,9 +8,7 @@ no more often than the widget samples them, and a ``click`` where the button is 
 from collections.abc import Mapping
 from typing import Any
 
-MOVE_INTERVAL_MS = 50.0
-"""The widget's ``DEFAULT_MOVE_INTERVAL_MS`` (``apps/widget/src/lib/signals/collector.ts``): a
-move closer than this to the last recorded one is dropped. Keep the two in sync."""
+from cursora_features.extract import MOVE_INTERVAL_MS
 
 type Signal = dict[str, Any]
 

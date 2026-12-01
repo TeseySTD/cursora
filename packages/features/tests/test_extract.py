@@ -87,22 +87,24 @@ def test_constant_speed_straight_line() -> None:
 
 
 def test_speed_cv_is_std_over_mean() -> None:
-    # Speeds 1 and 3 px/ms: mean 2, population std 1.
-    result = features(move(0, 0, 0), move(10, 10, 0), move(20, 40, 0))
-    assert result["mean_speed"] == pytest.approx(2.0)
-    assert result["max_speed"] == pytest.approx(3.0)
+    # Speeds 0.1 and 0.3 px/ms: mean 0.2, population std 0.1.
+    result = features(move(0, 0, 0), move(100, 10, 0), move(200, 40, 0))
+    assert result["mean_speed"] == pytest.approx(0.2)
+    assert result["max_speed"] == pytest.approx(0.3)
     assert result["speed_cv"] == pytest.approx(0.5)
 
 
-def test_moves_without_elapsed_time_do_not_divide_by_zero() -> None:
-    result = features(move(0, 0, 0), move(0, 10, 0), move(10, 20, 0))
-    assert result["mean_speed"] == pytest.approx(1.0)
+def test_moves_closer_than_the_widget_interval_are_dropped() -> None:
+    # A drag sampled on every pointermove is measured like the page collector's 50 ms samples.
+    result = features(move(0, 0, 0), move(0, 5, 0), move(20, 7, 0), move(50, 10, 0))
+    assert result["n_moves"] == 2
+    assert result["mean_speed"] == pytest.approx(0.2)
     assert all(math.isfinite(value) for value in result.values())
 
 
 def test_straightness_of_a_detour() -> None:
     # 3-4-5 triangle: path 3 + 4 = 7, straight distance 5.
-    result = features(move(0, 0, 0), move(10, 3, 0), move(20, 3, 4))
+    result = features(move(0, 0, 0), move(100, 3, 0), move(200, 3, 4))
     assert result["straightness"] == pytest.approx(5 / 7)
 
 
@@ -112,12 +114,14 @@ def test_no_movement_has_zero_straightness() -> None:
 
 def test_direction_changes_per_100_moves() -> None:
     # A zigzag: every segment turns 90 degrees from the previous one, 3 turns over 5 moves.
-    result = features(move(0, 0, 0), move(10, 1, 0), move(20, 1, 1), move(30, 2, 1), move(40, 2, 2))
+    result = features(
+        move(0, 0, 0), move(100, 1, 0), move(200, 1, 1), move(300, 2, 1), move(400, 2, 2)
+    )
     assert result["direction_changes"] == pytest.approx(100 * 3 / 5)
 
 
 def test_turns_of_45_degrees_or_less_do_not_count() -> None:
-    result = features(move(0, 0, 0), move(10, 1, 0), move(20, 2, 1), move(30, 3, 1))
+    result = features(move(0, 0, 0), move(100, 1, 0), move(200, 2, 1), move(300, 3, 1))
     assert result["direction_changes"] == 0
 
 
@@ -137,3 +141,23 @@ def test_pauses_are_gaps_over_200_ms_between_pointer_events() -> None:
 def test_webdriver_is_set_by_any_env_signal(flags: tuple[bool, ...], expected: float) -> None:
     result = features(*(env(i, webdriver=flag) for i, flag in enumerate(flags)))
     assert result["webdriver"] == expected
+
+
+def test_a_frame_measures_speed_in_grid_units() -> None:
+    drag = [move(0, 0, 0), move(100, 32, 0), move(200, 32, 16)]
+    plain = extract_features({"signals": drag})
+    # A 320x160 canvas: its longer side is 200 grid units, so one pixel is 0.625 units.
+    framed = extract_features({"signals": drag, "frame": {"width": 320, "height": 160}})
+
+    assert framed["mean_speed"] == pytest.approx(plain["mean_speed"] * 0.625)
+    assert framed["max_speed"] == pytest.approx(plain["max_speed"] * 0.625)
+    unchanged = set(FEATURE_NAMES) - {"mean_speed", "max_speed"}
+    assert {name: framed[name] for name in unchanged} == pytest.approx(
+        {name: plain[name] for name in unchanged}
+    )
+
+
+@pytest.mark.parametrize("frame", [None, {}, {"width": 0, "height": 0}])
+def test_without_a_usable_frame_speed_stays_in_pixels(frame: dict[str, float] | None) -> None:
+    drag = [move(0, 0, 0), move(100, 10, 0)]
+    assert extract_features({"signals": drag, "frame": frame})["mean_speed"] == pytest.approx(0.1)

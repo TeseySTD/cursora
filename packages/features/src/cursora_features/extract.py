@@ -23,11 +23,21 @@ FEATURE_NAMES = (
 """Names of the features :func:`extract_features` returns. The order is the model's column
 order (docs/mvp-decisions.md, section 4), so do not reorder it without retraining."""
 
+MOVE_INTERVAL_MS = 50.0
+"""Moves closer in time than this to the last kept one are dropped: the widget's page collector
+samples at this interval (``DEFAULT_MOVE_INTERVAL_MS`` in ``apps/widget/src/lib/signals/
+collector.ts``), so a denser trace (the route CAPTCHA drag, training data) is measured the same
+way. Keep the two in sync."""
+
 PAUSE_MS = 200.0
 """A gap between two consecutive pointer events longer than this counts as a pause (ms)."""
 
 TURN_RAD = math.radians(45)
 """A change of direction sharper than this counts as a turn."""
+
+GRID = 200.0
+"""Side of the CaptchaSolve30k logical grid the model is trained on: a pointer drag in a frame
+(``payload["frame"]``) is measured in these units, whatever the frame's size in pixels."""
 
 
 def extract_features(payload: Mapping[str, Any]) -> FeatureVector:
@@ -43,18 +53,23 @@ def extract_features(payload: Mapping[str, Any]) -> FeatureVector:
     API's sessions module (``move``, ``click`` and ``env``). ``request`` is accepted for the
     request rules' inputs but no feature uses it yet.
 
+    With ``"frame": {"width", "height"}`` the signals are a drag inside a box of that many
+    pixels (the route CAPTCHA canvas), and speeds are in :data:`GRID` units per ms, the units of
+    the training data: the longer side of the frame is ``GRID`` units. Without a frame, speeds
+    are in pixels per ms. The other features do not depend on the scale.
+
     Every feature in :data:`FEATURE_NAMES` is present and finite; missing data gives ``0.0``.
     """
     signals = sorted(payload.get("signals") or (), key=lambda s: float(s.get("t", 0.0)))
-    moves = [s for s in signals if s.get("type") == "move"]
+    moves = _throttled([s for s in signals if s.get("type") == "move"])
     clicks = [s for s in signals if s.get("type") == "click"]
-    pointer = [s for s in signals if s.get("type") in ("move", "click")]
+    pointer = sorted([*moves, *clicks], key=lambda s: float(s["t"]))
 
     features: FeatureVector = {
         "duration_ms": _duration_ms(signals),
         "n_moves": float(len(moves)),
         "n_clicks": float(len(clicks)),
-        **_speed_features(moves),
+        **_speed_features(moves, _scale(payload.get("frame"))),
         "straightness": _straightness(moves),
         "direction_changes": _direction_changes(moves),
         **_pause_features(pointer),
@@ -67,6 +82,22 @@ def _finite(value: float) -> float:
     return value if math.isfinite(value) else 0.0
 
 
+def _throttled(moves: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    kept: list[Mapping[str, Any]] = []
+    for move in moves:
+        if not kept or float(move["t"]) - float(kept[-1]["t"]) >= MOVE_INTERVAL_MS:
+            kept.append(move)
+    return kept
+
+
+def _scale(frame: Mapping[str, Any] | None) -> float:
+    """Grid units per pixel of ``frame``; 1 without a usable frame."""
+    if not frame:
+        return 1.0
+    side = max(float(frame.get("width", 0)), float(frame.get("height", 0)))
+    return GRID / side if side > 0 else 1.0
+
+
 def _duration_ms(signals: Sequence[Mapping[str, Any]]) -> float:
     if len(signals) < 2:
         return 0.0
@@ -77,13 +108,14 @@ def _point(signal: Mapping[str, Any]) -> tuple[float, float]:
     return float(signal["x"]), float(signal["y"])
 
 
-def _speed_features(moves: Sequence[Mapping[str, Any]]) -> FeatureVector:
-    """Speed in px/ms between consecutive moves; pairs without elapsed time are skipped."""
+def _speed_features(moves: Sequence[Mapping[str, Any]], scale: float) -> FeatureVector:
+    """Speed between consecutive moves in ``scale`` units per pixel per ms; pairs without
+    elapsed time are skipped. The coefficient of variation does not depend on the scale."""
     speeds: list[float] = []
     for a, b in itertools.pairwise(moves):
         dt = float(b["t"]) - float(a["t"])
         if dt > 0:
-            speeds.append(math.dist(_point(a), _point(b)) / dt)
+            speeds.append(math.dist(_point(a), _point(b)) * scale / dt)
     if not speeds:
         return {"mean_speed": 0.0, "max_speed": 0.0, "speed_cv": 0.0}
     mean = sum(speeds) / len(speeds)
