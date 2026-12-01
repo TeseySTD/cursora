@@ -5,7 +5,7 @@ from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from typing import Any
 
 import pytest
-from support.risk import InMemoryDecisionRepository
+from support.risk import HUMAN_MOVES, InMemoryDecisionRepository
 from support.sessions import FakeClock, InMemorySessionRepository
 from support.tenant import InMemorySiteRepository
 
@@ -115,7 +115,9 @@ async def test_assessment_is_stored_with_stage_reasons_and_the_ip_prefix_only(
 ) -> None:
     session = await _new_session(sessions, site)
 
-    outcome = await service.assess(session.id, INITIAL, [], request_from(accept_language=None))
+    outcome = await service.assess(
+        session.id, INITIAL, HUMAN_MOVES, request_from(accept_language=None)
+    )
 
     assert outcome.decision is Decision.ALLOW
     [row] = decisions.rows
@@ -185,7 +187,7 @@ async def test_more_than_20_assessments_from_one_ip_in_a_minute_fire_the_rate_ru
 ) -> None:
     for _ in range(21):
         session = await _new_session(sessions, site)
-        await service.assess(session.id, INITIAL, [], BROWSER)
+        await service.assess(session.id, INITIAL, HUMAN_MOVES, BROWSER)
         clock.advance(timedelta(seconds=2))
 
     assert [row.reasons for row in decisions.rows[-2:]] == [[], ["rate"]]
@@ -202,11 +204,11 @@ async def test_assessments_outside_the_minute_are_not_counted(
 ) -> None:
     for _ in range(20):
         session = await _new_session(sessions, site)
-        await service.assess(session.id, INITIAL, [], BROWSER)
+        await service.assess(session.id, INITIAL, HUMAN_MOVES, BROWSER)
     clock.advance(timedelta(seconds=61))
     session = await _new_session(sessions, site)
 
-    await service.assess(session.id, INITIAL, [], BROWSER)
+    await service.assess(session.id, INITIAL, HUMAN_MOVES, BROWSER)
 
     assert decisions.rows[-1].reasons == []
 
@@ -220,7 +222,7 @@ async def test_webdriver_comes_from_the_stored_env_signal(
     session = await _new_session(sessions, site)
     _store_env(session_rows, session)
 
-    outcome = await service.assess(session.id, INITIAL, [], BROWSER)
+    outcome = await service.assess(session.id, INITIAL, HUMAN_MOVES, BROWSER)
 
     # webdriver alone (0.6) is a challenge at sensitivity 50.
     assert outcome.decision is Decision.CHALLENGE
@@ -232,7 +234,7 @@ async def test_webdriver_comes_from_the_signals_sent_with_the_checkbox(
 ) -> None:
     session = await _new_session(sessions, site)
 
-    outcome = await service.assess(session.id, CHECKBOX, [ENV_WEBDRIVER], BROWSER)
+    outcome = await service.assess(session.id, CHECKBOX, [ENV_WEBDRIVER, *HUMAN_MOVES], BROWSER)
 
     assert outcome.decision is Decision.CHALLENGE
 
@@ -300,7 +302,7 @@ async def test_new_session_follows_the_decision(
     if env:
         _store_env(session_rows, session)
 
-    outcome = await service.assess(session.id, INITIAL, [], request_signals)
+    outcome = await service.assess(session.id, INITIAL, HUMAN_MOVES, request_signals)
 
     assert outcome.decision is decision
     assert outcome.session.state is state
@@ -386,11 +388,11 @@ async def test_pending_challenge_survives_a_reload_and_passes_at_the_checkbox(
     session = await _new_session(sessions, site)
     session.state = SessionState.CHALLENGE_REQUIRED
 
-    reloaded = await service.assess(session.id, INITIAL, [], BROWSER)
+    reloaded = await service.assess(session.id, INITIAL, HUMAN_MOVES, BROWSER)
     assert reloaded.decision is Decision.CHALLENGE
     assert reloaded.session.state is SessionState.CHALLENGE_REQUIRED
 
-    ticked = await service.assess(session.id, CHECKBOX, [], BROWSER)
+    ticked = await service.assess(session.id, CHECKBOX, HUMAN_MOVES, BROWSER)
     assert ticked.decision is Decision.ALLOW
     assert ticked.session.state is SessionState.VERIFIED
     assert [row.stage for row in decisions.rows] == [INITIAL, CHECKBOX]

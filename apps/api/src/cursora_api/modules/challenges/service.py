@@ -8,6 +8,8 @@ from random import Random, SystemRandom
 from cursora_api.modules.challenges.models import Challenge, ChallengeStatus
 from cursora_api.modules.challenges.repository import ChallengeRepository
 from cursora_api.modules.challenges.route import (
+    CANVAS_HEIGHT,
+    CANVAS_WIDTH,
     CHALLENGE_TTL,
     MAX_ATTEMPTS,
     TOLERANCE,
@@ -143,8 +145,14 @@ class ChallengeService:
             {"type": "move", "t": sample.t, "x": sample.x, "y": sample.y, "pointer": "mouse"}
             for sample in trajectory
         ]
+        # The drag is in canvas pixels and timed from pointer-down: assessed on its own, in
+        # the canvas frame, so it is measured like the training data.
         outcome = await self._assessments.assess(
-            session.id, AssessmentStage.CHALLENGE, signals, request
+            session.id,
+            AssessmentStage.CHALLENGE,
+            signals,
+            request,
+            frame={"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT},
         )
         return AnswerOutcome(
             outcome.decision,

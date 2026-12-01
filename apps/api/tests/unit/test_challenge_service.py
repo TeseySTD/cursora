@@ -2,10 +2,11 @@
 
 from datetime import UTC, datetime, timedelta
 from random import Random
+from typing import Any
 
 import pytest
 from support.challenges import InMemoryChallengeRepository, follow, off_route
-from support.risk import InMemoryDecisionRepository
+from support.risk import HUMAN_MOVES, InMemoryDecisionRepository
 from support.sessions import FakeClock, InMemorySessionRepository
 from support.tenant import InMemorySiteRepository
 
@@ -18,6 +19,7 @@ from cursora_api.modules.challenges.service import (
     ChallengeService,
     NotChallengeableError,
 )
+from cursora_api.modules.risk import service as risk_service
 from cursora_api.modules.risk.decision import Decision
 from cursora_api.modules.risk.service import BLOCK_DURATION, AssessmentService, RequestSignals
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
@@ -287,3 +289,36 @@ async def test_answering_needs_a_live_session(h: Harness) -> None:
 
     with pytest.raises(SessionInvalidError):
         await h.service.answer(session.id, challenge_id, follow(route), BROWSER)
+
+
+async def test_a_drag_is_assessed_alone_in_the_canvas_frame(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await h.session()
+    # Moves over the page before the CAPTCHA: page pixels and page time.
+    h.session_rows.batches.append(
+        SignalBatch(
+            session_id=session.id,
+            site_id=session.site_id,
+            received_at=NOW,
+            payload={"t": 1300.0, "signals": HUMAN_MOVES},
+            signal_count=len(HUMAN_MOVES),
+        )
+    )
+    payloads: list[dict[str, Any]] = []
+    real_extract = risk_service.extract_features
+
+    def spy(payload: dict[str, Any]) -> dict[str, float]:
+        payloads.append(payload)
+        return real_extract(payload)
+
+    monkeypatch.setattr(risk_service, "extract_features", spy)
+    challenge_id, route = await h.issue(session)
+    drag = follow(route)
+
+    await h.service.answer(session.id, challenge_id, drag, BROWSER)
+
+    # Canvas pixels timed from pointer-down never mix with the page's signals.
+    [payload] = payloads
+    assert [(s["t"], s["x"], s["y"]) for s in payload["signals"]] == [(p.t, p.x, p.y) for p in drag]
+    assert payload["frame"] == {"width": 320, "height": 160}

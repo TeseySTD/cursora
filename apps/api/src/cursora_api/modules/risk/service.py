@@ -65,18 +65,21 @@ class AssessOutcome:
 
 
 def _features(
-    signals: Sequence[Mapping[str, Any]], request: Mapping[str, Any]
-) -> FeatureVector | None:
-    """The session's behavioural features, or None while they cannot be computed.
+    signals: Sequence[Mapping[str, Any]],
+    request: Mapping[str, Any],
+    frame: Mapping[str, float] | None,
+) -> FeatureVector:
+    """The session's behavioural features (docs/mvp-decisions.md, section 4).
 
-    TODO(team): ``extract_features`` is still a stub (T3); until it lands the behavioural rules
-    stay silent and the decision rests on the request rules and the webdriver flag.
+    TODO(team): ``t`` is time since the page started loading, and a session outlives a reload,
+    so the signals of two pages of one session share no clock and sorting can interleave them.
+    Separating them needs a page id (or a page start time) from the widget.
     """
     ordered = sorted(signals, key=lambda signal: float(signal.get("t", 0.0)))
-    try:
-        return extract_features({"signals": ordered, "request": request})
-    except NotImplementedError:
-        return None
+    payload: dict[str, Any] = {"signals": ordered, "request": request}
+    if frame is not None:
+        payload["frame"] = frame
+    return extract_features(payload)
 
 
 class AssessmentService:
@@ -100,12 +103,19 @@ class AssessmentService:
         stage: AssessmentStage,
         signals: Sequence[Mapping[str, Any]],
         request: RequestSignals,
+        *,
+        frame: Mapping[str, float] | None = None,
     ) -> AssessOutcome:
         """Assess the live session ``session_id`` at ``stage`` and move it to the state that
         follows from the decision: ``allow`` -> ``verified``, ``challenge`` ->
         ``challenge_required``, ``block`` -> ``blocked`` with its expiry moved to the end of the
         10-minute block (D6). ``signals`` are the widget's buffered signals sent with the
         request (the checkbox stage), on top of the stored ones.
+
+        With a ``frame`` (``{"width", "height"}`` in pixels) the ``signals`` are a drag inside
+        that box with its own coordinates and clock (the route CAPTCHA), so the behavioural
+        features come from them alone: mixed with the page's signals, two coordinate systems
+        and two time bases would make one meaningless trajectory.
 
         A ``verified`` or ``blocked`` session is answered from its state, without an
         assessment or a record. Raises ``SessionInvalidError`` without a live session.
@@ -116,7 +126,7 @@ class AssessmentService:
 
         # One clock reading: the block runs from the recorded assessment.
         now = self._clock()
-        result = await self._evaluate(session, stage, signals, request, now)
+        result = await self._evaluate(session, stage, signals, request, now, frame)
         expires_at = (
             now + BLOCK_DURATION if result.decision is Decision.BLOCK else session.expires_at
         )
@@ -135,6 +145,7 @@ class AssessmentService:
         signals: Sequence[Mapping[str, Any]],
         request: RequestSignals,
         now: datetime,
+        frame: Mapping[str, float] | None,
     ) -> RiskResult:
         site = await self._tenant.find_by_id(session.site_id)
         if site is None:
@@ -155,12 +166,13 @@ class AssessmentService:
             signal.get("type") == "env" and signal.get("webdriver") is True for signal in signals
         )
         features = _features(
-            [*stored, *signals],
+            signals if frame is not None else [*stored, *signals],
             {
                 "user_agent": request.user_agent,
                 "accept_language": request.accept_language,
                 "requests_last_min": assessments,
             },
+            frame,
         )
         inputs = RiskInputs(
             stage=stage,
