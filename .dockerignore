@@ -9,6 +9,8 @@
 .github
 .env
 ml/data
-ml/models
+ml/models/*
+!ml/models/rf.joblib
+!ml/models/rf.json
 docs
 packages/api-client/src/generated

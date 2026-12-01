@@ -6,6 +6,37 @@ evaluation script ([report](../experiments/reports/20261130T215734Z.md),
 Requirement IDs (DR, NFR, M) come from CAPTHCA-49, specified in Confluence → Sprint 5 · Quality &
 Testing → Requirements.
 
+## Served model: `rf.joblib`
+
+What `compose up` runs is a simpler model than the evaluated one below: a scikit-learn
+`RandomForestClassifier` (300 trees, `min_samples_leaf=5`, balanced classes) on the 11 features
+of `cursora_features.extract_features` (`ml/models/rf.joblib` + `rf.json`, both committed,
+trained by `pnpm ml:train`). The API scores only the route CAPTCHA answer with it
+(`ml_score`, mixed in as `0.6 * rules + 0.4 * ml`).
+
+| Item               | Value (from `rf.json`)                       |
+| ------------------ | -------------------------------------------- |
+| Trained at         | 2026-12-01T11:59:11Z, seed 42                |
+| scikit-learn       | 1.9.1 (the API refuses any other version)    |
+| Dataset revision   | `c273c662488d` (CaptchaSolve30k)             |
+| Training data      | 5 000 humans per split, 1 000 generated bots |
+| Validation ROC-AUC | 0.9986                                       |
+| Validation PR-AUC  | 0.9938                                       |
+| Recall at 0.5      | 0.975                                        |
+| FPR at 0.5         | 0.0132                                       |
+
+Limits of this model:
+
+- **Bots are synthetic**, from our own generator, so these validation numbers are an upper
+  bound: they say nothing about real scripted browsers or replayed human traces.
+- **Humans are CaptchaSolve30k players**, not users of our widget.
+- **`webdriver` is always 0 in training**; the model ignores it and the `webdriver` rule covers it.
+- **Used only at the route CAPTCHA stage**, the one measured in the training data's 200x200 grid
+  units. Page-level signals are CSS pixels, so the model never scores them.
+- If the model is missing or incompatible the API logs it and decides with rules only.
+
+The sections below describe the evaluated `TrajectoryModel` (CAPTHCA-55), not this model.
+
 ## Summary
 
 | Item             | Value                                                                          |
@@ -134,8 +165,8 @@ the output meaning or the input validation bumps `contract_version`.
    measured.
 5. **Calibration in the middle range is rough.** Bins between 0.1 and 0.8 hold at most 1.2 % of
    sessions each, and some under-predict the bot rate (0.15 predicted vs 0.27 observed, n = 67).
-6. **Not served yet.** `risk/service.py` passes `ml_score=None`; the API has no `MlScorer`
-   implementation, and the score semantics in `ml_port.py` are `TODO(team)` (OQ-16).
+6. **Not served.** The API serves the random forest above, not this `TrajectoryModel`;
+   `MlScorer` returns a bot probability in [0, 1] or `None`.
 
 ## Ethical considerations
 

@@ -12,6 +12,7 @@ from cursora_api.core.config import Settings, get_settings
 from cursora_api.core.db import create_engine, create_sessionmaker
 from cursora_api.core.logging import configure_logging
 from cursora_api.health import router as health_router
+from cursora_api.modules.risk.ml_sklearn import NullScorer, load_scorer
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -28,6 +29,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Once, at startup: a missing or unusable model leaves the NullScorer in place.
+        app.state.ml_scorer = load_scorer(settings.ml_model_path)
         yield
         await engine.dispose()
 
@@ -40,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.engine = engine
+    app.state.ml_scorer = NullScorer()
     app.state.sessionmaker = create_sessionmaker(engine)
 
     # Here rather than in uvicorn's flags (which run with --no-proxy-headers), so the trusted

@@ -11,7 +11,9 @@ from cursora_api.modules.risk.sensitivity import decision_for
 from cursora_features import FeatureVector
 
 # Stages at which an ML score counts, and its share of the score (MVP decisions D12, section 5).
-ML_STAGES = frozenset({AssessmentStage.CHECKBOX, AssessmentStage.CHALLENGE})
+# Only the route CAPTCHA: the model is trained on drags in 200x200 grid units, which only the
+# route answer is measured in; page-level checkbox signals are CSS pixels.
+ML_STAGES = frozenset({AssessmentStage.CHALLENGE})
 ML_WEIGHT = 0.4
 
 
@@ -88,8 +90,8 @@ class RiskEvaluator:
     ) -> RiskResult:
         """Score the inputs and decide at the site's ``sensitivity`` (0-100).
 
-        The score is the clamped sum of the fired rules' weights; at the checkbox and challenge
-        stages an ML score, when there is one, is mixed in as ``0.6 * rules + 0.4 * ml``. The
+        The score is the clamped sum of the fired rules' weights; at the challenge
+        stage an ML score, when there is one, is mixed in as ``0.6 * rules + 0.4 * ml``. The
         sensitivity's thresholds turn the score into a decision, and the strictest floor among
         the hits raises it.
         """

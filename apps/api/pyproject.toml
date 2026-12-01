@@ -8,7 +8,9 @@ dependencies = [
   "asyncpg>=0.32.0",
   "cursora-features",
   "fastapi>=0.157.0",
+  "joblib>=1.5.0",
   "pydantic-settings>=2.16.1",
+  "scikit-learn==1.9.1",
   "sqlalchemy[asyncio]>=2.1.5",
   "uvicorn>=0.54.0",
 ]

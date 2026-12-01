@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     signal_rate_max_batches: PositiveInt = 10
     signal_rate_window_s: PositiveInt = 10
 
+    # The trained random forest and its rf.json (MVP decisions D12). Relative to the working
+    # directory (the repo root locally); the image sets /app/ml/models/rf.joblib. A missing or
+    # unusable model leaves the API on rules only.
+    ml_model_path: str = "ml/models/rf.joblib"
+
     # Key of the HMAC under which the client IP is stored (MVP decisions D10): the address itself
     # is never kept on the session. The default is for local development only; set a long random
     # value anywhere else. TODO(team): key management and rotation (OQ-20).

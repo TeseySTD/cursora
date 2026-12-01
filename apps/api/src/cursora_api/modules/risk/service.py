@@ -9,7 +9,8 @@ from typing import Any
 
 from cursora_api.core.client_ip import network_prefix
 from cursora_api.modules.risk.decision import AssessmentStage, Decision
-from cursora_api.modules.risk.evaluator import RiskEvaluator, RiskInputs, RiskResult
+from cursora_api.modules.risk.evaluator import ML_STAGES, RiskEvaluator, RiskInputs, RiskResult
+from cursora_api.modules.risk.ml_port import MlScorer
 from cursora_api.modules.risk.models import RiskDecision
 from cursora_api.modules.risk.repository import DecisionRepository
 from cursora_api.modules.risk.rules import RATE_WINDOW_S, default_rules
@@ -88,12 +89,14 @@ class AssessmentService:
         decisions: DecisionRepository,
         sessions: SessionService,
         tenant: TenantService,
+        scorer: MlScorer,
         *,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._decisions = decisions
         self._sessions = sessions
         self._tenant = tenant
+        self._scorer = scorer
         self._evaluator = RiskEvaluator(default_rules())
         self._clock = clock
 
@@ -183,8 +186,9 @@ class AssessmentService:
             features=features,
             challenge_pending=session.state is SessionState.CHALLENGE_REQUIRED,
         )
-        # TODO(team): the ML score at the checkbox and challenge stages (D12, T12).
-        result = self._evaluator.evaluate(inputs, sensitivity=site.sensitivity)
+        # Only where the evaluator counts it: the scorer is not asked at the other stages.
+        ml_score = self._scorer.score(features) if stage in ML_STAGES else None
+        result = self._evaluator.evaluate(inputs, sensitivity=site.sensitivity, ml_score=ml_score)
 
         await self._decisions.add(
             RiskDecision(
@@ -193,7 +197,7 @@ class AssessmentService:
                 decision=result.decision,
                 stage=stage,
                 score=result.score,
-                ml_score=None,
+                ml_score=ml_score,
                 sensitivity=site.sensitivity,
                 reasons=[hit.rule for hit in result.hits],
                 ip_prefix=None if request.client_ip is None else network_prefix(request.client_ip),

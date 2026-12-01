@@ -15,6 +15,7 @@ from support.tenant import InMemorySiteRepository
 from cursora_api.modules.challenges.route import Sample
 from cursora_api.modules.challenges.router import get_challenge_service
 from cursora_api.modules.challenges.service import ChallengeService
+from cursora_api.modules.risk.ml_sklearn import NullScorer
 from cursora_api.modules.risk.service import AssessmentService
 from cursora_api.modules.sessions.models import SessionState, WidgetSession
 from cursora_api.modules.sessions.service import SessionService
@@ -52,7 +53,9 @@ def _in_memory_challenges(
     service = ChallengeService(
         challenges,
         sessions,
-        AssessmentService(InMemoryDecisionRepository(), sessions, tenant, clock=clock),
+        AssessmentService(
+            InMemoryDecisionRepository(), sessions, tenant, NullScorer(), clock=clock
+        ),
         clock=clock,
         rng=Random(3),
     )

@@ -1,0 +1,28 @@
+{
+  "sklearn_version": "1.9.1",
+  "trained_at": "2026-12-01T11:59:11Z",
+  "seed": 42,
+  "max_humans": 5000,
+  "dataset_revision": "c273c662488def85b4a240e67776a12b4dbc9913",
+  "feature_names": [
+    "duration_ms",
+    "n_moves",
+    "n_clicks",
+    "mean_speed",
+    "max_speed",
+    "speed_cv",
+    "straightness",
+    "direction_changes",
+    "pause_count",
+    "mean_pause_ms",
+    "webdriver"
+  ],
+  "validation": {
+    "roc_auc": 0.9986268,
+    "pr_auc": 0.9938399379795826,
+    "recall_at_0_5": 0.975,
+    "fpr_at_0_5": 0.0132
+  },
+  "n_humans": 5000,
+  "n_bots": 1000
+}

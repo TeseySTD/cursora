@@ -67,15 +67,20 @@ def test_webdriver_alone_is_a_challenge_at_50(evaluator: RiskEvaluator) -> None:
     assert result.decision is Decision.CHALLENGE
 
 
-@pytest.mark.parametrize("stage", [CHECKBOX, CHALLENGE])
-def test_ml_score_is_mixed_in_after_the_checkbox(
-    evaluator: RiskEvaluator, stage: AssessmentStage
-) -> None:
-    inputs = replace(CLEAN, stage=stage, webdriver=True)
+def test_ml_score_is_mixed_in_at_the_route_captcha(evaluator: RiskEvaluator) -> None:
+    inputs = replace(CLEAN, stage=CHALLENGE, webdriver=True)
 
     result = evaluator.evaluate(inputs, sensitivity=50, ml_score=0.9)
 
     assert result.score == pytest.approx(0.6 * 0.6 + 0.4 * 0.9)
+
+
+def test_ml_score_is_ignored_at_the_checkbox_stage(evaluator: RiskEvaluator) -> None:
+    inputs = replace(CLEAN, stage=CHECKBOX, webdriver=True)
+
+    result = evaluator.evaluate(inputs, sensitivity=50, ml_score=0.9)
+
+    assert result.score == pytest.approx(0.6)
 
 
 def test_ml_score_is_ignored_at_the_initial_stage(evaluator: RiskEvaluator) -> None:

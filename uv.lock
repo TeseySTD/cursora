@@ -291,7 +291,9 @@ dependencies = [
     { name = "asyncpg" },
     { name = "cursora-features" },
     { name = "fastapi" },
+    { name = "joblib" },
     { name = "pydantic-settings" },
+    { name = "scikit-learn" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn" },
 ]
@@ -309,7 +311,9 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "cursora-features", editable = "packages/features" },
     { name = "fastapi", specifier = ">=0.157.0" },
+    { name = "joblib", specifier = ">=1.5.0" },
     { name = "pydantic-settings", specifier = ">=2.16.1" },
+    { name = "scikit-learn", specifier = "==1.9.1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.5" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
@@ -356,6 +360,9 @@ notebook = [
     { name = "marimo" },
     { name = "polars" },
 ]
+train = [
+    { name = "huggingface-hub" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -372,6 +379,7 @@ notebook = [
     { name = "marimo", specifier = ">=0.25.2" },
     { name = "polars", specifier = ">=2.1.0" },
 ]
+train = [{ name = "huggingface-hub", specifier = ">=2.4.0" }]
 
 [[package]]
 name = "docutils"

@@ -7,7 +7,8 @@ widget puts a short-lived token into the site's form, and the site's backend ver
 its secret key through the Cursora API, as with reCAPTCHA
 ([ADR 0002](docs/adr/0002-token-verification-integration.md)).
 
-See [docs/architecture.md](docs/architecture.md) for the components and request flow.
+See [docs/architecture.md](docs/architecture.md) for the components and request flow. The ML
+model is committed; to retrain it see [ml/README.md](ml/README.md#retrain-the-model).
 
 ## Quick start
 

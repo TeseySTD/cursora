@@ -25,6 +25,22 @@ CapyCap is in the optional `notebook` dependency group, so the rest of the monor
 the submodule. If `import capycap` fails with `ModuleNotFoundError`, the submodule is empty or
 the group isn't installed: repeat step 1 and use `pnpm ml:notebook` or `pnpm test:ml:replay`.
 
+## Retrain the model
+
+The API serves `models/rf.joblib` (described by `models/rf.json`). To retrain it from the repo
+root, no CapyCap submodule needed (the `train` dependency group has `huggingface-hub` only):
+
+```sh
+pnpm ml:data    # CaptchaSolve30k train + validation at the pinned revision, skips existing files
+pnpm ml:train   # --max-humans 5000 --seed 42; prints the validation metrics
+```
+
+Then commit `models/rf.joblib` and `models/rf.json` together and update the metrics in the
+[model card](docs/model-card.md#served-model-rfjoblib). The API refuses a model whose
+`sklearn_version` differs from the pinned scikit-learn of `apps/api` or whose feature names differ
+from `cursora_features.FEATURE_NAMES`, so retrain after bumping either.
+A test fails if `rf.joblib` grows past 10 MB.
+
 ## Layout
 
 ```
@@ -38,7 +54,7 @@ ml/
     pyproject.toml      makes `import capycap` work (uv path source in ../pyproject.toml)
     upstream/           git submodule: huzpsb/capy_cap_py, do not edit
   data/                 datasets, gitignored
-  models/               trained models, gitignored
+  models/               rf.joblib + rf.json (committed, served by the API); other models gitignored
   tests/
 ```
 

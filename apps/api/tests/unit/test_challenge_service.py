@@ -21,6 +21,7 @@ from cursora_api.modules.challenges.service import (
 )
 from cursora_api.modules.risk import service as risk_service
 from cursora_api.modules.risk.decision import Decision
+from cursora_api.modules.risk.ml_sklearn import NullScorer
 from cursora_api.modules.risk.service import BLOCK_DURATION, AssessmentService, RequestSignals
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
 from cursora_api.modules.sessions.service import SessionInvalidError, SessionService
@@ -53,7 +54,9 @@ class Harness:
         self.service = ChallengeService(
             self.challenges,
             self.sessions,
-            AssessmentService(self.decisions, self.sessions, self.tenant, clock=self.clock),
+            AssessmentService(
+                self.decisions, self.sessions, self.tenant, NullScorer(), clock=self.clock
+            ),
             clock=self.clock,
             rng=Random(7),
         )
