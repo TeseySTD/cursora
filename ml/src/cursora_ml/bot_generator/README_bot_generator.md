@@ -16,8 +16,11 @@ JSONL, one session per line (same fields as the dataset):
 - Grid is 200x200; coordinates are clamped to it and rounded to 2 decimals.
 - `tickInputs` are physics ticks at `tickHz` (`--tick-hz`, default 240, as in CaptchaSolve30k):
   tick `i` happens at `i / tickHz` s, and `physicsTickCount = len(tickInputs) ≈ duration / 1000 * tickHz`.
-- The pointer is sampled at `--sample-hz` (default 60, like the human pointer samples); each
-  sample is held over the following ticks and numbered by `sampleIndex`, as in the dataset.
+- The generator samples the pointer at `--sample-hz` (default 60). Each sample is held over the
+  following ticks and numbered by `sampleIndex`, as in the dataset. In CaptchaSolve30k the raw
+  `inputStream` is 1000 Hz, but its `tickInputs` show a new sample about 60 times a second, so
+  the 60 Hz default matches what `tickInputs` look like. It does not match the raw stream.
+  Feature extraction (`cursora_features.trajectory_features`) resamples both to one common rate.
 - `label` is always `"bot"`; `botType` holds the bot type.
 
 ## Bot types (increasing realism)
@@ -33,11 +36,14 @@ is lifted and the pointer rests (`--min-gap` to `--max-gap` ms; a fixed rest for
 then the next move goes to a new random target. Moves are added until the session reaches a
 target length drawn from a log-normal fit of the human sessions (380 CaptchaSolve30k test
 sessions: median 9.1 s, 5th-95th percentile 5.0-21.6 s, range 3.5-48.9 s), so session length
-does not tell bots from humans and the feature window drops no bots (CAPTHCA-58).
+does not tell bots from humans. With the default chained sessions, the feature window drops
+no bots (CAPTHCA-58). Sessions are capped at `--max-session-ms`, so the last move may be cut
+short.
 
 Within a move, start/end points are random by default; the move's duration is derived from
-distance and a random speed (so speed is consistent with distance). `--single-move` keeps the
-old one-stroke sessions.
+distance and a random speed (so speed is consistent with distance). `--single-move` (and
+`--endpoint-mode fixed`, which implies it) keeps the old one-stroke sessions of 0.5-2.5 s. The
+feature window can exclude many of those, so do not use that mode for training.
 
 ## Run
 

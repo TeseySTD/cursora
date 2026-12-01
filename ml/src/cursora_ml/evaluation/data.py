@@ -24,6 +24,9 @@ HUMAN_TICK_HZ = 240
 BOT_TICK_HZ = 240
 """The generator's default ``--tick-hz``; every bot record also states it as ``tickHz``."""
 
+LEGACY_BOT_TICK_HZ = 60
+"""Rate of bot files generated before CAPTHCA-56, which have no ``tickHz`` field."""
+
 SPLITS = ("train", "validation", "test")
 
 type Record = dict[str, Any]
@@ -76,7 +79,9 @@ def featurize(humans: Sequence[Record], bots: Sequence[Record], *, window_s: flo
         cls = "bot" if label else "human"
         for rec in records:
             total[cls] += 1
-            tick_hz = rec.get("tickHz", hz)  # a record's own rate wins over the class default
+            # A record's own rate wins. Bot files written before CAPTHCA-56 have no tickHz
+            # and are 60 Hz.
+            tick_hz = rec.get("tickHz", LEGACY_BOT_TICK_HZ if label else hz)
             feats = trajectory_features(rec["tickInputs"], tick_hz=tick_hz, window_s=window_s)
             if feats is None:
                 excluded[cls] += 1

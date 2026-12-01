@@ -4,11 +4,13 @@ Bot data is generated here. Human checks run on the real CaptchaSolve30k files w
 ``ml/data/captchasolve30k`` and are skipped otherwise (the dataset is not committed).
 """
 
+import itertools
 import math
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from cursora_ml.evaluation.data import (
@@ -83,8 +85,13 @@ def test_tc_data_05b_ticks_repeat_raw_samples_like_the_dataset(
 ) -> None:
     """DR-5: 60 Hz pointer samples held over 240 Hz ticks, numbered by ``sampleIndex``."""
     for rec in bots[:20]:
-        indices = [t["sampleIndex"] for t in rec["tickInputs"]]
-        assert indices == sorted(indices) and indices[0] == 0
+        ticks = rec["tickInputs"]
+        indices = [t["sampleIndex"] for t in ticks]
+        assert indices == sorted(indices)
+        assert sorted(set(indices)) == list(range(indices[-1] + 1)), "a sample was skipped"
+        for prev, tick in itertools.pairwise(ticks):
+            if tick["sampleIndex"] == prev["sampleIndex"]:
+                assert tick == prev, "a repeated tick must show the same sample"
         samples_per_s = len(set(indices)) / (len(indices) / rec["tickHz"])
         assert samples_per_s == pytest.approx(60, rel=0.05)
 
@@ -108,10 +115,29 @@ def test_tc_data_06b_bot_sessions_outlast_the_feature_window(
 def test_tc_data_06c_bot_session_lengths_follow_the_human_ones(
     bots: list[dict[str, Any]],
 ) -> None:
-    """CAPTHCA-58: bot lengths sit in the human range (CaptchaSolve30k: 3.5-49 s, median 9 s)."""
+    """CAPTHCA-58: bot lengths sit in the human range.
+
+    The bounds are the generator defaults, fitted to 380 CaptchaSolve30k test sessions
+    (3.5-48.9 s, median 9.1 s); they are measured data, not a product requirement.
+    """
     seconds = sorted(r["duration"] / 1000 for r in bots)
-    assert seconds[0] >= 3.5 and seconds[-1] <= 55
+    assert seconds[0] >= 3.5 and seconds[-1] <= 50
     assert 7 <= seconds[len(seconds) // 2] <= 11
+
+
+def test_tc_data_06d_legacy_bot_files_without_tick_hz_are_read_at_60_hz(
+    bots: list[dict[str, Any]],
+) -> None:
+    """A bot file written before CAPTHCA-56 (60 Hz ticks, no ``tickHz``) keeps its timing."""
+    legacy = generate_bots(30, seed=11)
+    for rec in legacy:
+        rec.pop("tickHz")
+        rec["tickInputs"] = rec["tickInputs"][::4]  # one tick per 60 Hz sample, as before
+    stated = generate_bots(30, seed=11)
+    a = featurize([], legacy, window_s=0.5)
+    b = featurize([], stated, window_s=0.5)
+    assert a.excluded == b.excluded
+    np.testing.assert_allclose(a.X, b.X, rtol=0.05, atol=1e-6)
 
 
 def test_tc_data_07_no_identifiers_in_training_records(bots: list[dict[str, Any]]) -> None:

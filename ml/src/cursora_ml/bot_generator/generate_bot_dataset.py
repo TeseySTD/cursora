@@ -263,16 +263,19 @@ def generate_session(rng: random.Random, bot: str, args: argparse.Namespace) -> 
     """
     gen = GENERATORS[bot]
     a, b = sample_endpoints(rng, args)
-    if args.single_move:  # legacy: one stroke per session
+    # Fixed endpoints only make sense for one stroke, so that mode keeps the legacy session.
+    if args.single_move or args.endpoint_mode == "fixed":
         return gen(rng, a, b, sample_duration(rng, a, b, args), args.sample_hz, args.grid)
 
     target_ms = sample_session_ms(rng, args)
+    max_samples = int(args.max_session_ms / 1000.0 * args.sample_hz)
     samples: list[Tick] = []
     while True:
         move = gen(rng, a, b, sample_duration(rng, a, b, args), args.sample_hz, args.grid)
         samples.extend(move[1:] if samples else move)  # a move starts where the last one ended
         if len(samples) / args.sample_hz * 1000.0 >= target_ms:
-            return samples
+            # the last move may overrun the target; it never overruns the hard maximum
+            return samples[:max_samples]
         if bot == "linear_bot":
             gap_ms = (args.min_gap + args.max_gap) / 2
         else:
