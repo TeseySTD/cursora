@@ -1,14 +1,19 @@
 import itertools
 import json
+import random
 from pathlib import Path
 
 import pytest
 
 from cursora_ml.bot_generator.generate_bot_dataset import (
     BOT_TYPES,
+    GENERATORS,
     LIFT_PROB,
+    Point,
+    Tick,
     build_parser,
     generate_dataset,
+    generate_session,
     main,
 )
 
@@ -65,10 +70,27 @@ def test_button_releases_per_game_are_human_like() -> None:
     assert 2.2 < mean["polygon-stacking"] < 3.7
 
 
-def test_lift_prob_one_lifts_the_button_in_every_rest(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(LIFT_PROB, "sheep-herding", 1.0)
-    for s in _sessions("--game-types", "sheep-herding", "--bot-mix", "bezier_bot:1"):
-        assert _releases(s) >= 1
+def _jump(rng: random.Random, a: Point, b: Point, *_: object) -> list[Tick]:
+    """A move that jumps straight to its target: every position change starts a new move."""
+    return [{"x": a[0], "y": a[1], "isDown": True}, {"x": b[0], "y": b[1], "isDown": True}]
+
+
+@pytest.mark.parametrize(("lift_prob", "lifted"), [(1.0, True), (0.0, False)])
+def test_lift_prob_decides_every_rest(
+    monkeypatch: pytest.MonkeyPatch, lift_prob: float, lifted: bool
+) -> None:
+    monkeypatch.setitem(GENERATORS, "bezier_bot", _jump)
+    monkeypatch.setitem(LIFT_PROB, "sheep-herding", lift_prob)
+    # Exactly 4 s, far below the cap, so no move is cut off at the end.
+    args = build_parser().parse_args(["--session-median-ms", "4000", "--session-sigma", "0"])
+
+    samples = generate_session(random.Random(1), "bezier_bot", args, "sheep-herding")
+
+    moves = sum((a["x"], a["y"]) != (b["x"], b["y"]) for a, b in itertools.pairwise(samples))
+    rests = moves - 1  # one rest between two consecutive moves
+    releases = sum(a["isDown"] and not b["isDown"] for a, b in itertools.pairwise(samples))
+    assert rests >= 5
+    assert releases == (rests if lifted else 0)
 
 
 def test_single_move_keeps_the_legacy_one_stroke_session() -> None:

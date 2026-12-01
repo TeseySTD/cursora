@@ -25,11 +25,11 @@ JSONL, one session per line (same fields as the dataset):
 
 ## Bot types (increasing realism)
 
-| botType      | Behaviour                                                                                                                                                                   |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `linear_bot` | Straight line from start to end at constant speed. No noise, no pauses, button always down.                                                                                 |
-| `noisy_bot`  | Straight scripted path + correlated (AR(1)) noise, 0-3 random pauses where the cursor holds still, occasional short button lift during a pause (`--single-move` only).      |
-| `bezier_bot` | Cubic Bezier path with random curvature, minimum-jerk (bell-shaped) speed profile, correlated jitter that fades near the target, and a 30% chance of overshoot-and-correct. |
+| botType      | Behaviour                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `linear_bot` | Straight line from start to end at constant speed. No noise, no pauses, button always down.                                                                                                                            |
+| `noisy_bot`  | Straight scripted path + correlated (AR(1)) noise, 0-3 random pauses where the cursor holds still, occasional short button lift during a pause (one-stroke sessions only: `--single-move` or `--endpoint-mode fixed`). |
+| `bezier_bot` | Cubic Bezier path with random curvature, minimum-jerk (bell-shaped) speed profile, correlated jitter that fades near the target, and a 30% chance of overshoot-and-correct.                                            |
 
 A session chains several moves, as when a bot solves the whole game: after each move the pointer
 rests (`--min-gap` to `--max-gap` ms; a fixed rest for `linear_bot`), then the next move goes to

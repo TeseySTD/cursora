@@ -69,7 +69,12 @@ def _features(
     request: Mapping[str, Any],
     frame: Mapping[str, float] | None,
 ) -> FeatureVector:
-    """The session's behavioural features (docs/mvp-decisions.md, section 4)."""
+    """The session's behavioural features (docs/mvp-decisions.md, section 4).
+
+    TODO(team): ``t`` is time since the page started loading, and a session outlives a reload,
+    so the signals of two pages of one session share no clock and sorting can interleave them.
+    Separating them needs a page id (or a page start time) from the widget.
+    """
     ordered = sorted(signals, key=lambda signal: float(signal.get("t", 0.0)))
     payload: dict[str, Any] = {"signals": ordered, "request": request}
     if frame is not None:

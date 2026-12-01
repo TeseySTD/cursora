@@ -22,11 +22,26 @@ def tick(x: float, y: float, sample: int, *, down: bool = False) -> dict[str, An
     return {"x": x, "y": y, "isDown": down, "sampleIndex": sample}
 
 
+def pointer_signals(record: dict[str, Any], *, tick_hz: float) -> list[dict[str, Any]]:
+    """The adapter's move and click signals, without its page-start marker."""
+    return [s for s in record_to_signals(record, tick_hz=tick_hz) if s["type"] != "env"]
+
+
+def test_the_game_start_stands_in_for_the_page_start() -> None:
+    ticks = [tick(0, 0, 0), tick(0, 0, 1), tick(5, 5, 2), tick(9, 5, 3)]
+
+    signals = record_to_signals({"tickInputs": ticks}, tick_hz=10)
+
+    # The widget's env signal marks the page start, so duration_ms runs from it as when serving.
+    assert signals[0] == {"type": "env", "t": 0.0, "webdriver": False}
+    assert extract_features({"signals": signals, "request": {}})["duration_ms"] == 300.0
+
+
 def test_repeated_samples_are_one_move_at_the_tick_time() -> None:
     # 240 Hz ticks, a new raw sample every 4 ticks (60 Hz).
     ticks = [tick(10 + s * 10, 20, s) for s in range(4) for _ in range(4)]
 
-    signals = record_to_signals({"tickInputs": ticks}, tick_hz=240)
+    signals = pointer_signals({"tickInputs": ticks}, tick_hz=240)
 
     # Samples at 0, 16.7, 33.3 and 50 ms; the throttle keeps the first and the last.
     assert [(s["t"], s["x"]) for s in signals] == [(0.0, 10.0), (50.0, 40.0)]
@@ -36,7 +51,7 @@ def test_repeated_samples_are_one_move_at_the_tick_time() -> None:
 def test_moves_are_throttled_like_the_widget() -> None:
     ticks = [tick(float(i), 1.0, i) for i in range(1, 61)]  # 60 Hz, moving every sample
 
-    moves = record_to_signals({"tickInputs": ticks}, tick_hz=60)
+    moves = pointer_signals({"tickInputs": ticks}, tick_hz=60)
 
     gaps = np.diff([s["t"] for s in moves])
     assert len(moves) == 20
@@ -46,7 +61,7 @@ def test_moves_are_throttled_like_the_widget() -> None:
 def test_samples_before_the_pointer_enters_and_without_movement_are_not_moves() -> None:
     ticks = [tick(0, 0, 0), tick(0, 0, 1), tick(5, 5, 2), tick(5, 5, 3), tick(5, 5, 9)]
 
-    signals = record_to_signals({"tickInputs": ticks}, tick_hz=10)
+    signals = pointer_signals({"tickInputs": ticks}, tick_hz=10)
 
     assert [(s["type"], s["t"]) for s in signals] == [("move", 200.0)]
 
@@ -54,7 +69,7 @@ def test_samples_before_the_pointer_enters_and_without_movement_are_not_moves() 
 def test_release_is_a_click_and_touchscreen_sessions_are_touch() -> None:
     ticks = [tick(5, 5, 0, down=True), tick(6, 5, 1, down=True), tick(6, 5, 2, down=False)]
 
-    signals = record_to_signals({"tickInputs": ticks, "touchscreen": True}, tick_hz=10)
+    signals = pointer_signals({"tickInputs": ticks, "touchscreen": True}, tick_hz=10)
 
     clicks = [s for s in signals if s["type"] == "click"]
     assert clicks == [

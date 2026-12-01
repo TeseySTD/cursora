@@ -1,10 +1,13 @@
 # training
 
-Trains the random forest the API scores sessions with (docs/mvp-decisions.md, D12 and T12) on
-feature vectors produced by `cursora_features.extract_features`, the function the API calls.
+Trains the random forest baseline (docs/mvp-decisions.md, D12 and T12) on feature vectors
+produced by `cursora_features.extract_features`, the function the API calls. The API does not
+load the model yet: decisions use the rules only (`ml_score` is always null) until a scorer is
+wired in (T12).
 
 - `signals.py` turns CaptchaSolve30k humans and generator bots into the widget's `Signal` list
-  (moves throttled like the widget, a click on each button release, no `env` signal).
+  (moves throttled like the widget, a click on each button release, and an `env` signal with
+  `webdriver: false` at the game start, standing in for the page start).
 - `train_rf.py` trains on the train split, prints validation metrics and saves
   `ml/models/rf.joblib` (git-ignored): a plain `RandomForestClassifier` whose
   `feature_names_in_` equals `FEATURE_NAMES`; `predict_proba(X)[:, 1]` is the bot probability.

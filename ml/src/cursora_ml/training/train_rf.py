@@ -86,8 +86,9 @@ def report(model: RandomForestClassifier, data: Dataset) -> dict[str, Any]:
         "n_bots": len(bots),
         "roc_auc": float(roc_auc_score(data.y, p)),
         "pr_auc": float(average_precision_score(data.y, p)),
-        "recall@0.5": float(np.mean(bots >= 0.5)),
-        "fpr@0.5": float(np.mean(humans >= 0.5)),
+        # Strict, like the model contract (probability > threshold means bot-like).
+        "recall@0.5": float(np.mean(bots > 0.5)),
+        "fpr@0.5": float(np.mean(humans > 0.5)),
         "importances": dict(
             zip(FEATURE_NAMES, map(float, model.feature_importances_), strict=True)
         ),

@@ -21,11 +21,13 @@ def record_to_signals(record: Mapping[str, Any], *, tick_hz: float) -> list[Sign
     (position 0, 0) are skipped. ``pointermove`` fires only when the position changes, and the
     widget keeps at most one move per :data:`MOVE_INTERVAL_MS`. ``click`` fires on release.
 
-    No ``env`` signal is produced: the datasets have no browser environment, so ``webdriver``
-    is 0 for every training session.
+    The widget sends an ``env`` signal when collection starts, so ``duration_ms`` at serving
+    time runs from the page start. The record's first tick (the start of the game) stands in for
+    it: a minimal ``env`` signal at ``t = 0``. The datasets have no browser environment, so its
+    ``webdriver`` is false and no other environment field is invented.
     """
     pointer = "touch" if record.get("touchscreen") else "mouse"
-    signals: list[Signal] = []
+    signals: list[Signal] = [{"type": "env", "t": 0.0, "webdriver": False}]
     last_index: object = object()
     last_position: tuple[float, float] | None = None
     last_move_t = -float("inf")
