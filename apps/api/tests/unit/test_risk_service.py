@@ -12,6 +12,7 @@ from support.tenant import InMemorySiteRepository
 from cursora_api.core.client_ip import hash_ip
 from cursora_api.modules.risk import service as risk_service
 from cursora_api.modules.risk.decision import AssessmentStage, Decision
+from cursora_api.modules.risk.ml_sklearn import NullScorer
 from cursora_api.modules.risk.service import AssessmentService, RequestSignals
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
 from cursora_api.modules.sessions.service import SessionInvalidError, SessionService
@@ -84,7 +85,7 @@ def service(
     tenant: TenantService,
     clock: FakeClock,
 ) -> AssessmentService:
-    return AssessmentService(decisions, sessions, tenant, clock=clock)
+    return AssessmentService(decisions, sessions, tenant, NullScorer(), clock=clock)
 
 
 async def _new_session(
@@ -451,3 +452,110 @@ async def test_lost_race_is_answered_from_the_state_the_winner_left(
 
     assert outcome.decision is Decision.BLOCK
     assert outcome.session.state is SessionState.BLOCKED
+
+
+class FakeScorer:
+    """Returns a fixed score and counts the calls."""
+
+    model_version = "fake@1"
+
+    def __init__(self, score: float | None) -> None:
+        self._score = score
+        self.calls = 0
+
+    def score(self, features: dict[str, float]) -> float | None:
+        self.calls += 1
+        return self._score
+
+
+CANVAS = {"width": 320, "height": 160}
+CHALLENGE = AssessmentStage.CHALLENGE
+
+
+def _with_scorer(
+    scorer: FakeScorer,
+    decisions: InMemoryDecisionRepository,
+    sessions: SessionService,
+    tenant: TenantService,
+    clock: FakeClock,
+) -> AssessmentService:
+    return AssessmentService(decisions, sessions, tenant, scorer, clock=clock)
+
+
+@pytest.mark.parametrize("stage", [INITIAL, CHECKBOX])
+async def test_the_scorer_is_not_asked_before_the_route_captcha(
+    stage: AssessmentStage,
+    decisions: InMemoryDecisionRepository,
+    sessions: SessionService,
+    tenant: TenantService,
+    clock: FakeClock,
+    site: Site,
+) -> None:
+    scorer = FakeScorer(0.99)
+    service = _with_scorer(scorer, decisions, sessions, tenant, clock)
+    session = await _new_session(sessions, site)
+
+    await service.assess(session.id, stage, HUMAN_MOVES, BROWSER)
+
+    assert scorer.calls == 0
+    assert decisions.rows[0].ml_score is None
+
+
+async def test_ml_score_is_stored_at_the_route_captcha(
+    decisions: InMemoryDecisionRepository,
+    sessions: SessionService,
+    tenant: TenantService,
+    clock: FakeClock,
+    site: Site,
+) -> None:
+    scorer = FakeScorer(0.2)
+    service = _with_scorer(scorer, decisions, sessions, tenant, clock)
+    session = await _new_session(sessions, site)
+
+    await service.assess(session.id, CHALLENGE, HUMAN_MOVES, BROWSER, frame=CANVAS)
+
+    [row] = decisions.rows
+    assert scorer.calls == 1
+    assert row.ml_score == 0.2
+    assert row.reasons == []  # rule ids only: the score has its own column
+    assert row.score == pytest.approx(0.4 * 0.2)
+
+
+async def test_no_opinion_leaves_the_rules_alone(
+    decisions: InMemoryDecisionRepository,
+    sessions: SessionService,
+    tenant: TenantService,
+    clock: FakeClock,
+    site: Site,
+) -> None:
+    service = _with_scorer(FakeScorer(None), decisions, sessions, tenant, clock)
+    session = await _new_session(sessions, site)
+
+    await service.assess(session.id, CHALLENGE, HUMAN_MOVES, BROWSER, frame=CANVAS)
+
+    assert decisions.rows[0].ml_score is None
+    assert decisions.rows[0].score == 0.0
+
+
+async def test_a_high_ml_score_blocks_a_route_that_rules_alone_let_through(
+    decisions: InMemoryDecisionRepository,
+    sessions: SessionService,
+    session_rows: InMemorySessionRepository,
+    tenant: TenantService,
+    clock: FakeClock,
+    site: Site,
+) -> None:
+    site.sensitivity = 100  # block_at 0.70 after the route
+    outcomes = {}
+    for name, ml in (("rules only", None), ("ml says bot", 1.0)):
+        service = _with_scorer(FakeScorer(ml), decisions, sessions, tenant, clock)
+        session = await _new_session(sessions, site)
+        _store_env(session_rows, session)  # webdriver: 0.6 from the rules, below 0.70
+        outcomes[name] = await service.assess(
+            session.id, CHALLENGE, HUMAN_MOVES, BROWSER, frame=CANVAS
+        )
+
+    assert outcomes["rules only"].decision is Decision.ALLOW
+    # 0.6 * 0.6 + 0.4 * 1.0 = 0.76
+    assert outcomes["ml says bot"].decision is Decision.BLOCK
+    assert decisions.rows[-1].score == pytest.approx(0.76)

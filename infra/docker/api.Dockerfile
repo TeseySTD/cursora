@@ -34,8 +34,12 @@ COPY --from=build /app/.venv /app/.venv
 COPY apps/api/alembic.ini ./alembic.ini
 COPY apps/api/alembic ./alembic
 COPY apps/api/scripts ./scripts
+# The random forest and its metadata, so the image is self-contained. CURSORA_ML_MODEL_PATH can
+# point elsewhere; a missing model leaves the API on rules only.
+COPY ml/models/rf.joblib ml/models/rf.json ./ml/models/
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    CURSORA_ML_MODEL_PATH=/app/ml/models/rf.joblib
 USER cursora
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \

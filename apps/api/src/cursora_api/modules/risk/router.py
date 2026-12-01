@@ -9,6 +9,8 @@ from cursora_api.core.client_ip import client_ip, hash_ip
 from cursora_api.core.config import Settings, SettingsDep
 from cursora_api.core.db import SessionDep
 from cursora_api.modules.risk.decision import AssessmentStage
+from cursora_api.modules.risk.ml_port import MlScorer
+from cursora_api.modules.risk.ml_sklearn import NullScorer
 from cursora_api.modules.risk.repository import DecisionRepository
 from cursora_api.modules.risk.schemas import AssessRequest, AssessResponse
 from cursora_api.modules.risk.service import AssessmentService, RequestSignals
@@ -19,11 +21,20 @@ from cursora_api.modules.tenant.service import TenantService
 router = APIRouter(prefix="/risk", tags=["risk"])
 
 
-def get_assessment_service(db: SessionDep, settings: SettingsDep) -> AssessmentService:
+def get_ml_scorer(request: Request) -> MlScorer:
+    """FastAPI dependency: the scorer loaded at startup; override it in tests."""
+    scorer: MlScorer = getattr(request.app.state, "ml_scorer", None) or NullScorer()
+    return scorer
+
+
+def get_assessment_service(
+    db: SessionDep, settings: SettingsDep, scorer: Annotated[MlScorer, Depends(get_ml_scorer)]
+) -> AssessmentService:
     return AssessmentService(
         DecisionRepository(db),
         SessionService.for_db(db, ttl=timedelta(seconds=settings.session_ttl_s)),
         TenantService.for_db(db),
+        scorer,
     )
 
 

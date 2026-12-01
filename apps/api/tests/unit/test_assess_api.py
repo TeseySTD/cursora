@@ -14,6 +14,7 @@ from support.risk import HUMAN_MOVES, InMemoryDecisionRepository
 from support.sessions import FakeClock, InMemorySessionRepository, session_cookie, with_session
 from support.tenant import InMemorySiteRepository
 
+from cursora_api.modules.risk.ml_sklearn import NullScorer
 from cursora_api.modules.risk.router import get_assessment_service
 from cursora_api.modules.risk.service import AssessmentService
 from cursora_api.modules.sessions.models import SessionState, SignalBatch, WidgetSession
@@ -76,7 +77,7 @@ def _in_memory_risk(
 ) -> None:
     sessions = SessionService(session_rows, tenant, ttl=timedelta(minutes=30), clock=clock)
     app.dependency_overrides[get_assessment_service] = lambda: AssessmentService(
-        decisions, sessions, tenant, clock=clock
+        decisions, sessions, tenant, NullScorer(), clock=clock
     )
 
 
