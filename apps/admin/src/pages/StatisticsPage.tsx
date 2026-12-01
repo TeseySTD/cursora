@@ -35,10 +35,10 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 const TILES = [
-  { key: "total", label: "Assessments" },
-  { key: "allow", label: "Allowed" },
-  { key: "challenge", label: "Challenged" },
-  { key: "block", label: "Blocked" },
+  { key: "total", label: "Total" },
+  { key: "allow", label: "Allow" },
+  { key: "challenge", label: "Challenge" },
+  { key: "block", label: "Block" },
 ] as const;
 
 function Tiles({ summary, days }: { summary: SummaryResponse; days: number }) {

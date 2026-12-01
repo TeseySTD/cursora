@@ -10,8 +10,8 @@ export const HOST_TAG = "cursora-widget";
 
 export interface MountOptions extends Omit<WidgetActions, "onCheck"> {
   /**
-   * The checkbox was ticked. `signalsSent` settles once the batch with the click has reached the
-   * API (it never rejects).
+   * The checkbox was ticked. `signalsSent` settles once the API answered or the batch was dropped
+   * (it never rejects).
    */
   onCheck?: (signalsSent: Promise<void>) => void;
   siteKey: string;

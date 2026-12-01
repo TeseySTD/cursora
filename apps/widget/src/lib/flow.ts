@@ -52,6 +52,10 @@ const announceVerified = () => window.dispatchEvent(new CustomEvent(VERIFIED_EVE
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
+ * TODO(team): OQ-19 leaves open when the initial assessment runs (page load or protected action)
+ * and what the checkbox click itself decides (the post-checkbox assessment here, DA-9).
+ * TODO(team): ADR 0002: a pass (allow, checkbox or route) must put a verification token into the
+ * protected form; the API issues no token yet.
  * TODO(team): D11 also starts the assessment on the first protected-form submit, if that comes
  * earlier, and the widget is to send `X-Cursora-Site-Key` (D2).
  * TODO(team): fail-open or fail-closed (OQ-11). If no session or no decision can be obtained,

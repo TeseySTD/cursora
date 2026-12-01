@@ -18,9 +18,12 @@ const round = (n: number) => Math.round(n * 10) / 10;
  * the shaded band. One drag is one answer: releasing the dot sends it, wherever it is, and the
  * server decides (a drag that stops short counts as a failed attempt, BR-18).
  *
- * TODO(team): the keyboard and on-screen arrow variant (BR-41, WCAG 2.5.7) — it needs a time
- * limit the API does not allow yet (MAX_DURATION_MS is 20 s, BR-41 asks for ten times the
- * pointer limit).
+ * TODO(team): the API rejects drags over 20 s (MAX_DURATION_MS), while BR-17 gives the pointer
+ * task 2 minutes, so a slow human drag fails today.
+ * TODO(team): the keyboard and on-screen arrow variant (BR-41, FR-31, WCAG 2.5.7) — it needs
+ * ten times the pointer limit (20 minutes), which the API does not allow yet.
+ * TODO(team): BR-16 names "draw a line without touching the shapes" as the MVP task; the API and
+ * CAPTHCA-20 implement this route task. Update BR-16 or replace the task.
  */
 export function RouteChallengeState({
   challenge,
