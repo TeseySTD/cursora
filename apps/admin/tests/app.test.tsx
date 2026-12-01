@@ -90,8 +90,8 @@ describe("site settings", () => {
     expect(api.tenantGetSite).toHaveBeenCalledWith(
       expect.objectContaining({ path: { site_id: 1 } }),
     );
-    // s=50: challenge_at = 0.40, block_at = 0.825
-    expect(screen.getByTestId("sensitivity-hint")).toHaveTextContent("40%");
+    // s=50: challenge_at = 0.30, block_at = 0.825
+    expect(screen.getByTestId("sensitivity-hint")).toHaveTextContent("30%");
     expect(screen.getByTestId("sensitivity-hint")).toHaveTextContent("82.5%");
   });
 

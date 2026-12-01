@@ -18,7 +18,14 @@ export interface FlowOptions {
   widget: MountedWidget;
   /** The current time in ms, for the minutes left of a block. */
   now: () => number;
+  /**
+   * `challenge` is the gate's challenge page: no initial assessment, the checkbox is shown at once
+   * (MVP decisions, section 7).
+   */
+  mode?: WidgetMode;
 }
+
+export type WidgetMode = "default" | "challenge";
 
 /** The widget's verification steps, each driven by the API's answer (MVP decisions, section 7). */
 export interface WidgetFlow {
@@ -26,7 +33,8 @@ export interface WidgetFlow {
    * Opens the session, or restores it from the cookie, and shows what it calls for. A `verified`
    * or `blocked` session is shown from its state; any other collects signals for
    * `assessmentDelayMs`, sends what is buffered (so the assessment sees the widget's `env`
-   * signal) and asks for the initial assessment.
+   * signal) and asks for the initial assessment. In `challenge` mode it shows the checkbox
+   * instead, without the delay or the assessment.
    */
   start(assessmentDelayMs: number): Promise<void>;
   /**
@@ -61,7 +69,13 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
  * TODO(team): fail-open or fail-closed (OQ-11). If no session or no decision can be obtained,
  * the widget stays hidden (fail-open) and logs the error; there is no request timeout.
  */
-export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): WidgetFlow {
+export function createFlow({
+  apiBaseUrl,
+  session,
+  widget,
+  now,
+  mode = "default",
+}: FlowOptions): WidgetFlow {
   const show = (view: WidgetView) => widget.setView(view);
   let challengeId: number | undefined;
 
@@ -74,6 +88,11 @@ export function createFlow({ apiBaseUrl, session, widget, now }: FlowOptions): W
       if (restored) {
         show(restored);
         if (opened.state === "verified") announceVerified();
+        return;
+      }
+
+      if (mode === "challenge") {
+        show({ state: "checkbox" });
         return;
       }
 

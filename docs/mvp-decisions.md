@@ -103,12 +103,13 @@ With ML (`checkbox`/`challenge` only): `score = 0.6 * rules + 0.4 * ml_score`.
 Sensitivity `s` → thresholds (`SensitivityMapper`):
 
 ```text
-challenge_at = 0.60 - 0.40 * s/100   # s=0: 0.60, s=50: 0.40, s=100: 0.20
+challenge_at = 0.60 * (1 - s/100)   # s=0: 0.60, s=50: 0.30, s=100: 0.0 (challenge everyone)
 block_at     = 0.95 - 0.25 * s/100   # s=0: 0.95, s=50: 0.825, s=100: 0.70
 decision = block if score >= block_at else challenge if score >= challenge_at else allow
+# stage `challenge` (after a passed route): block_at only, so s=100 does not loop
 ```
 
-Demo note: a still human on the page gets `low_activity` (0.25) → `allow` at 50, `challenge` at s ≥ ~88. That is how we show sensitivity in the demo.
+Demo note: a still human on the page gets `low_activity` (0.25) → `allow` at 50, `challenge` at s ≥ 59. That is how we show sensitivity in the demo.
 
 Session transitions: `allow` → `verified` (+`verified_at`), `challenge` → `challenge_required`, `block` → `blocked` (D6).
 

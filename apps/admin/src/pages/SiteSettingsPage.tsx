@@ -63,7 +63,8 @@ function SensitivityCard({ site }: { site: SiteResponse }) {
       <CardHeader>
         <CardTitle className="font-semibold">Sensitivity and thresholds</CardTitle>
         <CardDescription>
-          A higher sensitivity challenges and blocks at a lower risk score.
+          A higher sensitivity challenges and blocks at a lower risk score. At 100 every visitor is
+          challenged.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">

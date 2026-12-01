@@ -4,7 +4,7 @@ export const SENSITIVITY_MAX = 100;
 /** Risk-score thresholds for a sensitivity, in percent (docs/mvp-decisions.md §5). */
 export function thresholds(sensitivity: number): { challengeAt: number; blockAt: number } {
   return {
-    challengeAt: 60 - (40 * sensitivity) / 100,
+    challengeAt: 60 * (1 - sensitivity / 100),
     blockAt: 95 - (25 * sensitivity) / 100,
   };
 }

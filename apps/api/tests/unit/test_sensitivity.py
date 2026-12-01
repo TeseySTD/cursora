@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from cursora_api.modules.risk.decision import Decision, severity
+from cursora_api.modules.risk.decision import AssessmentStage, Decision, severity
 from cursora_api.modules.risk.sensitivity import (
     SENSITIVITY_DEFAULT,
     SENSITIVITY_MAX,
@@ -17,7 +17,7 @@ EVERY_SENSITIVITY = range(SENSITIVITY_MIN, SENSITIVITY_MAX + 1)
 
 
 @pytest.mark.parametrize(
-    ("sensitivity", "challenge", "block"), [(0, 0.60, 0.95), (50, 0.40, 0.825), (100, 0.20, 0.70)]
+    ("sensitivity", "challenge", "block"), [(0, 0.60, 0.95), (50, 0.30, 0.825), (100, 0.0, 0.70)]
 )
 def test_decided_thresholds(sensitivity: int, challenge: float, block: float) -> None:
     assert thresholds(sensitivity) == pytest.approx((challenge, block))
@@ -39,10 +39,22 @@ def test_zone_edges_belong_to_the_stricter_decision() -> None:
 
 
 def test_still_visitor_is_challenged_only_at_high_sensitivity() -> None:
-    # The demo note: low_activity alone (0.25) is allowed at 50, challenged from about 88.
+    # low_activity alone (0.25) is allowed at 50 (challenge_at 0.30), challenged from 59.
     assert decision_for(0.25, 50) is Decision.ALLOW
-    assert decision_for(0.25, 87) is Decision.ALLOW
-    assert decision_for(0.25, 88) is Decision.CHALLENGE
+    assert decision_for(0.25, 58) is Decision.ALLOW
+    assert decision_for(0.25, 59) is Decision.CHALLENGE
+
+
+def test_sensitivity_100_challenges_everyone_below_the_block_threshold() -> None:
+    assert decision_for(0.0, 100) is Decision.CHALLENGE
+    assert decision_for(0.0, 100, AssessmentStage.CHECKBOX) is Decision.CHALLENGE
+    assert decision_for(0.70, 100) is Decision.BLOCK
+
+
+def test_challenge_stage_uses_the_block_threshold_only() -> None:
+    assert decision_for(0.0, 100, AssessmentStage.CHALLENGE) is Decision.ALLOW
+    assert decision_for(0.69, 100, AssessmentStage.CHALLENGE) is Decision.ALLOW
+    assert decision_for(0.70, 100, AssessmentStage.CHALLENGE) is Decision.BLOCK
 
 
 def test_challenge_threshold_is_below_block_threshold_everywhere() -> None:

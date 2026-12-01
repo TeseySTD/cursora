@@ -16,7 +16,11 @@
   <body>
     <h1>Please confirm you're human</h1>
     <p>You will continue to the page you asked for right after the check.</p>
-    <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+    <script
+      src="/cursora/widget/widget.js"
+      data-site-key="demo-site-key"
+      data-mode="challenge"
+    ></script>
     <script>
       // Only a same-site absolute path is followed: "/x" yes, "//evil.test" and "http://..." no.
       var next = new URLSearchParams(location.search).get("next");

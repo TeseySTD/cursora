@@ -191,8 +191,8 @@ async def test_more_than_20_assessments_from_one_ip_in_a_minute_fire_the_rate_ru
         clock.advance(timedelta(seconds=2))
 
     assert [row.reasons for row in decisions.rows[-2:]] == [[], ["rate"]]
-    # 0.3 alone is still allowed at sensitivity 50.
-    assert decisions.rows[-1].decision is Decision.ALLOW
+    # 0.3 alone reaches challenge_at (0.30) at sensitivity 50.
+    assert decisions.rows[-1].decision is Decision.CHALLENGE
 
 
 async def test_assessments_outside_the_minute_are_not_counted(

@@ -394,3 +394,67 @@ describe("the route challenge", () => {
     expect(mounted.shadowRoot.querySelector("[data-state]")).toBeNull();
   });
 });
+
+describe("challenge mode", () => {
+  async function startChallenge(): Promise<MountedWidget> {
+    await act(async () => {
+      widget = await startWidget(script, {
+        siteKey: "site-key",
+        apiBaseUrl: API,
+        now: () => NOW,
+        mode: "challenge",
+      });
+    });
+    return widget!;
+  }
+
+  it("shows the checkbox at once, without an initial assessment", async () => {
+    const mounted = await startChallenge();
+
+    expect(urls()).toEqual([SESSIONS]);
+    expect(ui(mounted).getByRole("checkbox", { name: /not a robot/i })).toBeInTheDocument();
+  });
+
+  it("verifies on a checkbox allow and fires the verified event", async () => {
+    const verified = vi.fn();
+    window.addEventListener("cursora:verified", verified);
+    const mounted = await startChallenge();
+
+    await act(async () => {
+      await userEvent.click(ui(mounted).getByRole("checkbox", { name: /not a robot/i }));
+    });
+
+    await waitFor(() =>
+      expect(ui(mounted).getByRole("heading", { name: "Access restored" })).toBeInTheDocument(),
+    );
+    const stages = await Promise.all(
+      fetchMock.mock.calls
+        .map(([input]) => input as Request)
+        .filter((request) => request.url === ASSESS)
+        .map(async (request) => ((await request.json()) as { stage: string }).stage),
+    );
+    expect(stages).toEqual(["checkbox"]);
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
+  });
+
+  it("fires the verified event at once for a verified session", async () => {
+    answers[SESSIONS] = () => json(200, { state: "verified", expires_at: LATER });
+    const verified = vi.fn();
+    window.addEventListener("cursora:verified", verified);
+
+    await startChallenge();
+
+    expect(urls()).toEqual([SESSIONS]);
+    expect(verified).toHaveBeenCalledOnce();
+    window.removeEventListener("cursora:verified", verified);
+  });
+
+  it("shows the blocked view for a blocked session", async () => {
+    answers[SESSIONS] = () => json(200, { state: "blocked", expires_at: "2026-11-30T12:07:30Z" });
+
+    const mounted = await startChallenge();
+
+    expect(ui(mounted).getByText("Try again in 8 minutes")).toBeInTheDocument();
+  });
+});

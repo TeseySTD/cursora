@@ -100,5 +100,5 @@ class RiskEvaluator:
         if ml_score is not None and inputs.stage in ML_STAGES:
             score = (1 - ML_WEIGHT) * score + ML_WEIGHT * ml_score
         floors = [hit.floor for hit in hits if hit.floor is not None]
-        decision = strictest(decision_for(score, sensitivity), *floors)
+        decision = strictest(decision_for(score, sensitivity, inputs.stage), *floors)
         return RiskResult(score=score, decision=decision, hits=hits)

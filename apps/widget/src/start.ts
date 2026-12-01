@@ -1,4 +1,4 @@
-import { createFlow } from "./lib/flow";
+import { createFlow, type WidgetMode } from "./lib/flow";
 import { createSessionLink } from "./lib/session";
 import { createApiTransport } from "./lib/signals";
 import { mountWidget, type MountedWidget } from "./mount";
@@ -16,6 +16,8 @@ export interface StartOptions {
   now?: () => number;
   /** How long to collect signals before the initial assessment. */
   assessmentDelayMs?: number;
+  /** `challenge` starts directly in the checkbox state (the gate's challenge page). */
+  mode?: WidgetMode;
 }
 
 /**
@@ -30,6 +32,7 @@ export async function startWidget(
     apiBaseUrl,
     now = Date.now,
     assessmentDelayMs = INITIAL_ASSESSMENT_DELAY_MS,
+    mode = "default",
   }: StartOptions,
 ): Promise<MountedWidget> {
   // TODO(team): mount position — right after the <script> tag, or into an explicit container?
@@ -54,7 +57,7 @@ export async function startWidget(
     },
     "afterend",
   );
-  const flow = createFlow({ apiBaseUrl, session, widget, now });
+  const flow = createFlow({ apiBaseUrl, session, widget, now, mode });
 
   await flow.start(assessmentDelayMs);
   return widget;
