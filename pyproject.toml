@@ -8,6 +8,7 @@ members = ["apps/api", "packages/features", "ml"]
 # Repo-wide tooling; member-specific test deps live in each member's `dev` group.
 dev = [
   "mypy>=2.4.0",
+  "pytest-playwright>=0.10.0",
   "ruff>=0.17.1",
 ]
 
