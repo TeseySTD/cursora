@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in - Demo shop</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/shop.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/">Demo shop</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/">Shop</a>
+          <a href="/cart/">Cart <span class="cart-count" data-cart-count>0</span></a>
+          <a href="/signin/" aria-current="page">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <h1>Sign in</h1>
+      <p class="lead">This is a demo: any email and password work, nothing is sent or stored.</p>
+
+      <!-- The inputs have no name, so submitting sends no data; it only opens the account page. -->
+      <form class="panel" action="/protected/account/" method="get">
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" type="email" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" required />
+        </div>
+        <!-- The widget mounts right after its script tag, so its checkbox sits above the button. -->
+        <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+        <button class="button" type="submit">Sign in</button>
+      </form>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">Protected by Cursora</div>
+    </footer>
+  </body>
+</html>

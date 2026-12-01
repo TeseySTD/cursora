@@ -4,28 +4,71 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Demo shop</title>
-    <style>
-      body {
-        font-family: system-ui, sans-serif;
-        max-width: 40rem;
-        margin: 3rem auto;
-        padding: 0 1rem;
-      }
-      a.button {
-        display: inline-block;
-        padding: 0.6rem 1.2rem;
-        background: #111;
-        color: #fff;
-        border-radius: 0.4rem;
-        text-decoration: none;
-      }
-    </style>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/shop.js"></script>
   </head>
   <body>
-    <h1>Demo shop</h1>
-    <p>A sample customer site protected by Cursora. Browsing is open to everyone.</p>
-    <p><a class="button" href="/protected/">Place the order</a></p>
-    <!-- The widget derives its API base as ../api from its own src: /cursora/api/ here. -->
-    <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/">Demo shop</a>
+        <nav class="site-nav" aria-label="Main">
+          <a href="/" aria-current="page">Shop</a>
+          <a href="/cart/">Cart <span class="cart-count" data-cart-count>0</span></a>
+          <a href="/signin/">Sign in</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero" aria-labelledby="hero-title">
+        <h1 id="hero-title">Everyday things, well made.</h1>
+        <p>Small-batch homeware and desk essentials. Free shipping on every order.</p>
+      </section>
+
+      <h2>Shop</h2>
+      <ul class="grid" id="products"></ul>
+      <noscript><p>The shop needs JavaScript to list products.</p></noscript>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+
+      <!-- The widget derives its API base as ../api from its own src: /cursora/api/ here. -->
+      <script src="/cursora/widget/widget.js" data-site-key="demo-site-key"></script>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">Protected by Cursora</div>
+    </footer>
+
+    <script>
+      (function () {
+        var list = document.getElementById("products");
+        var status = document.getElementById("status");
+        Shop.products.forEach(function (p) {
+          var item = Shop.el("li");
+          var card = Shop.el("article", "card");
+          card.appendChild(Shop.illustration(p));
+
+          var body = Shop.el("div", "card-body");
+          var title = Shop.el("h2");
+          var link = Shop.el("a", "", p.name);
+          link.href = "/product/?id=" + encodeURIComponent(p.id);
+          title.appendChild(link);
+          body.appendChild(title);
+          body.appendChild(Shop.el("span", "price", Shop.money(p.price)));
+
+          var button = Shop.el("button", "button", "Add to cart");
+          button.type = "button";
+          button.setAttribute("aria-label", "Add " + p.name + " to cart");
+          button.addEventListener("click", function () {
+            Shop.cart.add(p.id, 1);
+            status.textContent = p.name + " added to cart.";
+          });
+          body.appendChild(button);
+
+          card.appendChild(body);
+          item.appendChild(card);
+          list.appendChild(item);
+        });
+      })();
+    </script>
   </body>
 </html>
