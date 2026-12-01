@@ -38,7 +38,8 @@ plugins = ["pydantic.mypy"]
 module = ["capycap", "capycap.*"]
 ignore_missing_imports = true
 
-# scikit-learn, joblib and pandas ship no type information.
+# scikit-learn, joblib and pandas ship no type information; huggingface_hub is only installed
+# with the optional `train` / `notebook` groups, which CI does not sync.
 [[tool.mypy.overrides]]
-module = ["sklearn", "sklearn.*", "joblib", "joblib.*", "pandas", "pandas.*"]
+module = ["sklearn", "sklearn.*", "joblib", "joblib.*", "pandas", "pandas.*", "huggingface_hub"]
 ignore_missing_imports = true
