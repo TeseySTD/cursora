@@ -7,9 +7,18 @@ Bot types (increasing realism):
   bezier_bot  - cubic Bezier + minimum-jerk speed profile + correlated jitter
                 + optional overshoot-and-correct near the target
 
+A session is a chain of moves (the bot solving the whole game, not one stroke) with the button
+lifted between moves. Its length is drawn from a log-normal fit of the CaptchaSolve30k session
+lengths, so session length cannot tell bots and humans apart (CAPTHCA-58).
+
+Pointer positions are produced at ``--sample-hz`` (60 Hz, like the human pointer samples) and
+written as physics ticks at ``--tick-hz`` (240 Hz, as in CaptchaSolve30k): each sample is held
+for several ticks and numbered by ``sampleIndex``, and the record states its ``tickHz``
+(CAPTHCA-56).
+
 Output: JSONL, one session per line:
-  {index, gameType, label, botType, duration, physicsTickCount,
-   tickInputs: [{x, y, isDown}, ...]}
+  {index, gameType, label, botType, duration, tickHz, physicsTickCount,
+   tickInputs: [{x, y, isDown, sampleIndex}, ...]}
 
 Example (from the repo root):
   uv run --package cursora-ml python -m cursora_ml.bot_generator.generate_bot_dataset \\
@@ -56,6 +65,20 @@ def correlated_noise(rng: random.Random, n: int, sigma: float, phi: float = 0.85
 
 def num_steps(duration_ms: int, fps: int) -> int:
     return max(2, int((duration_ms / 1000.0) * fps))
+
+
+def to_physics_ticks(samples: Sequence[Tick], sample_hz: int, tick_hz: int) -> list[Tick]:
+    """One entry per physics tick, each showing the latest pointer sample taken by then.
+
+    Tick ``i`` happens at ``i / tick_hz`` seconds, like the ``tickInputs`` of CaptchaSolve30k,
+    where consecutive ticks repeat the same ``sampleIndex`` until a new sample arrives.
+    """
+    n_ticks = max(2, len(samples) * tick_hz // sample_hz)
+    ticks: list[Tick] = []
+    for i in range(n_ticks):
+        k = min(len(samples) - 1, i * sample_hz // tick_hz)
+        ticks.append({**samples[k], "sampleIndex": k})
+    return ticks
 
 
 def to_ticks(
@@ -209,12 +232,54 @@ def sample_endpoints(rng: random.Random, args: argparse.Namespace) -> tuple[Poin
             return a, b
 
 
+def sample_next_point(rng: random.Random, a: Point, args: argparse.Namespace) -> Point:
+    """Target of the next move: anywhere on the grid, at least ``min_distance`` away."""
+    g, m = args.grid, args.margin
+    while True:
+        b = (rng.uniform(m, g - m), rng.uniform(m, g - m))
+        if math.hypot(b[0] - a[0], b[1] - a[1]) >= args.min_distance:
+            return b
+
+
 def sample_duration(rng: random.Random, a: Point, b: Point, args: argparse.Namespace) -> int:
-    """Duration follows distance / speed so speed is physically consistent."""
+    """Duration of one move follows distance / speed so speed is physically consistent."""
     dist = math.hypot(b[0] - a[0], b[1] - a[1])
     speed = rng.uniform(args.min_speed, args.max_speed)  # grid units / second
     ms = dist / speed * 1000.0
     return int(clamp(ms, args.min_duration, args.max_duration))
+
+
+def sample_session_ms(rng: random.Random, args: argparse.Namespace) -> float:
+    """Target session length, log-normal like the human sessions of CaptchaSolve30k."""
+    ms = rng.lognormvariate(math.log(args.session_median_ms), args.session_sigma)
+    return clamp(ms, args.min_session_ms, args.max_session_ms)
+
+
+def generate_session(rng: random.Random, bot: str, args: argparse.Namespace) -> list[Tick]:
+    """Pointer samples at ``sample_hz``: moves chained until the session reaches its length.
+
+    Between moves the button is up and the pointer rests, as when a person picks the next
+    target; a scripted ``linear_bot`` always rests for the same time.
+    """
+    gen = GENERATORS[bot]
+    a, b = sample_endpoints(rng, args)
+    if args.single_move:  # legacy: one stroke per session
+        return gen(rng, a, b, sample_duration(rng, a, b, args), args.sample_hz, args.grid)
+
+    target_ms = sample_session_ms(rng, args)
+    samples: list[Tick] = []
+    while True:
+        move = gen(rng, a, b, sample_duration(rng, a, b, args), args.sample_hz, args.grid)
+        samples.extend(move[1:] if samples else move)  # a move starts where the last one ended
+        if len(samples) / args.sample_hz * 1000.0 >= target_ms:
+            return samples
+        if bot == "linear_bot":
+            gap_ms = (args.min_gap + args.max_gap) / 2
+        else:
+            gap_ms = rng.uniform(args.min_gap, args.max_gap)
+        rest = {**samples[-1], "isDown": False}
+        samples.extend(dict(rest) for _ in range(round(gap_ms / 1000.0 * args.sample_hz)))
+        a, b = b, sample_next_point(rng, b, args)
 
 
 def parse_mix(text: str) -> dict[str, float]:
@@ -229,6 +294,8 @@ def parse_mix(text: str) -> dict[str, float]:
 
 
 def generate_dataset(args: argparse.Namespace) -> list[Session]:
+    if args.sample_hz <= 0 or args.tick_hz < args.sample_hz:
+        raise ValueError("tick_hz must be at least sample_hz, and both must be positive")
     rng = random.Random(args.seed)
     names = list(args.bot_mix)
     weights = [args.bot_mix[k] for k in names]
@@ -236,16 +303,15 @@ def generate_dataset(args: argparse.Namespace) -> list[Session]:
     data: list[Session] = []
     for idx in range(args.num_samples):
         bot = rng.choices(names, weights)[0]
-        a, b = sample_endpoints(rng, args)
-        duration = sample_duration(rng, a, b, args)
-        ticks = GENERATORS[bot](rng, a, b, duration, args.fps, args.grid)
+        ticks = to_physics_ticks(generate_session(rng, bot, args), args.sample_hz, args.tick_hz)
         data.append(
             {
                 "index": idx,
                 "gameType": rng.choice(games),
                 "label": "bot",
                 "botType": bot,
-                "duration": duration,
+                "duration": round(len(ticks) / args.tick_hz * 1000),
+                "tickHz": args.tick_hz,
                 "physicsTickCount": len(ticks),
                 "tickInputs": ticks,
             }
@@ -267,15 +333,39 @@ def build_parser() -> argparse.ArgumentParser:
         help="e.g. linear_bot:1,noisy_bot:2,bezier_bot:3",
     )
     p.add_argument("--game-types", default=",".join(GAME_TYPES))
-    p.add_argument("--fps", type=int, default=60)
+    p.add_argument(
+        "--sample-hz",
+        "--fps",
+        dest="sample_hz",
+        type=int,
+        default=60,
+        help="pointer sample rate (human pointer samples arrive at about 60 Hz)",
+    )
+    p.add_argument(
+        "--tick-hz",
+        type=int,
+        default=240,
+        help="physics tick rate of tickInputs, written to every record (CaptchaSolve30k: 240)",
+    )
     p.add_argument("--grid", type=float, default=200)
     p.add_argument("--margin", type=float, default=5)
     p.add_argument("--min-distance", type=float, default=60)
     p.add_argument("--endpoint-mode", choices=["random", "fixed"], default="random")
     p.add_argument("--min-speed", type=float, default=80, help="grid units/s")
     p.add_argument("--max-speed", type=float, default=300, help="grid units/s")
-    p.add_argument("--min-duration", type=int, default=500)
-    p.add_argument("--max-duration", type=int, default=2500)
+    p.add_argument("--min-duration", type=int, default=500, help="ms, one move")
+    p.add_argument("--max-duration", type=int, default=2500, help="ms, one move")
+    # Session length: log-normal fit of 380 CaptchaSolve30k test sessions (median 9.1 s,
+    # 5th-95th percentile 5.0-21.6 s, range 3.5-48.9 s).
+    p.add_argument("--session-median-ms", type=float, default=9000)
+    p.add_argument("--session-sigma", type=float, default=0.53, help="log-normal sigma")
+    p.add_argument("--min-session-ms", type=float, default=3500)
+    p.add_argument("--max-session-ms", type=float, default=50000)
+    p.add_argument("--min-gap", type=int, default=100, help="ms, rest between moves")
+    p.add_argument("--max-gap", type=int, default=600, help="ms, rest between moves")
+    p.add_argument(
+        "--single-move", action="store_true", help="legacy: one stroke per session, no chaining"
+    )
     return p
 
 

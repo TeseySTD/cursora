@@ -21,8 +21,8 @@ from cursora_ml.bot_generator.generate_bot_dataset import build_parser, generate
 HUMAN_TICK_HZ = 240
 """CaptchaSolve30k physics ticks."""
 
-BOT_TICK_HZ = 60
-"""The generator's default ``--fps``. Bot records do not store it (see the Bug in the RTM)."""
+BOT_TICK_HZ = 240
+"""The generator's default ``--tick-hz``; every bot record also states it as ``tickHz``."""
 
 SPLITS = ("train", "validation", "test")
 
@@ -57,7 +57,9 @@ def read_jsonl(path: Path, limit: int | None = None, *, seed: int = 0) -> Iterat
 
 
 def generate_bots(n: int, seed: int) -> list[Record]:
-    args = build_parser().parse_args(["-n", str(n), "--seed", str(seed), "--fps", str(BOT_TICK_HZ)])
+    args = build_parser().parse_args(
+        ["-n", str(n), "--seed", str(seed), "--tick-hz", str(BOT_TICK_HZ)]
+    )
     return generate_dataset(args)
 
 
@@ -74,7 +76,8 @@ def featurize(humans: Sequence[Record], bots: Sequence[Record], *, window_s: flo
         cls = "bot" if label else "human"
         for rec in records:
             total[cls] += 1
-            feats = trajectory_features(rec["tickInputs"], tick_hz=hz, window_s=window_s)
+            tick_hz = rec.get("tickHz", hz)  # a record's own rate wins over the class default
+            feats = trajectory_features(rec["tickInputs"], tick_hz=tick_hz, window_s=window_s)
             if feats is None:
                 excluded[cls] += 1
                 continue

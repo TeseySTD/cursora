@@ -70,15 +70,23 @@ def test_tc_data_04_split_seeds_give_disjoint_bots() -> None:
 def test_tc_data_05_tick_count_matches_duration_at_the_dataset_rate(
     bots: list[dict[str, Any]],
 ) -> None:
-    """DR-1 (Bridged Schema): ``physicsTickCount`` is 240 Hz ticks, as in CaptchaSolve30k.
-
-    Known defect: the generator writes 60 Hz ticks under the same field names (see the RTM).
-    """
+    """DR-1 (Bridged Schema): ``physicsTickCount`` is 240 Hz ticks, as in CaptchaSolve30k."""
     for rec in bots[:20]:
+        assert rec["tickHz"] == HUMAN_TICK_HZ
+        assert rec["physicsTickCount"] == len(rec["tickInputs"])
         expected = rec["duration"] / 1000 * HUMAN_TICK_HZ
-        if abs(rec["physicsTickCount"] - expected) > 0.05 * expected + 2:
-            pytest.xfail("CAPTHCA-56: generator ticks are 60 Hz, not the dataset's 240 Hz")
-    raise AssertionError("defect CAPTHCA-56 looks fixed: remove the xfail")
+        assert abs(rec["physicsTickCount"] - expected) <= 0.05 * expected + 2
+
+
+def test_tc_data_05b_ticks_repeat_raw_samples_like_the_dataset(
+    bots: list[dict[str, Any]],
+) -> None:
+    """DR-5: 60 Hz pointer samples held over 240 Hz ticks, numbered by ``sampleIndex``."""
+    for rec in bots[:20]:
+        indices = [t["sampleIndex"] for t in rec["tickInputs"]]
+        assert indices == sorted(indices) and indices[0] == 0
+        samples_per_s = len(set(indices)) / (len(indices) / rec["tickHz"])
+        assert samples_per_s == pytest.approx(60, rel=0.05)
 
 
 def test_tc_data_06_exclusions_are_counted_per_class(bots: list[dict[str, Any]]) -> None:
@@ -87,6 +95,23 @@ def test_tc_data_06_exclusions_are_counted_per_class(bots: list[dict[str, Any]])
     assert data.total["bot"] == len(bots)
     assert data.total["bot"] == len(data) + data.excluded["bot"]
     assert len(data) > 0
+
+
+@pytest.mark.parametrize("window_s", [0.5, 1.0, 2.0])
+def test_tc_data_06b_bot_sessions_outlast_the_feature_window(
+    bots: list[dict[str, Any]], window_s: float
+) -> None:
+    """DR-6 (CAPTHCA-58): the window does not drop bots, so it cannot bias the bot set."""
+    assert featurize([], bots, window_s=window_s).excluded["bot"] == 0
+
+
+def test_tc_data_06c_bot_session_lengths_follow_the_human_ones(
+    bots: list[dict[str, Any]],
+) -> None:
+    """CAPTHCA-58: bot lengths sit in the human range (CaptchaSolve30k: 3.5-49 s, median 9 s)."""
+    seconds = sorted(r["duration"] / 1000 for r in bots)
+    assert seconds[0] >= 3.5 and seconds[-1] <= 55
+    assert 7 <= seconds[len(seconds) // 2] <= 11
 
 
 def test_tc_data_07_no_identifiers_in_training_records(bots: list[dict[str, Any]]) -> None:
@@ -122,4 +147,4 @@ def test_tc_data_09_human_splits_are_disjoint() -> None:
 def test_tc_data_10_bot_rate_constant_matches_the_generator() -> None:
     from cursora_ml.bot_generator.generate_bot_dataset import build_parser
 
-    assert build_parser().parse_args([]).fps == BOT_TICK_HZ
+    assert build_parser().parse_args([]).tick_hz == BOT_TICK_HZ

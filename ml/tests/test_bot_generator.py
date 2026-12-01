@@ -1,3 +1,4 @@
+import itertools
 import json
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def test_sessions_have_dataset_format() -> None:
         assert s["botType"] in BOT_TYPES
         assert s["physicsTickCount"] == len(s["tickInputs"]) >= 2
         for tick in s["tickInputs"]:
-            assert set(tick) == {"x", "y", "isDown"}
+            assert set(tick) == {"x", "y", "isDown", "sampleIndex"}
             assert isinstance(tick["isDown"], bool)
             assert 0 <= tick["x"] <= 200
             assert 0 <= tick["y"] <= 200
@@ -37,6 +38,25 @@ def test_same_seed_gives_same_data() -> None:
 def test_bot_mix_limits_types() -> None:
     sessions = _sessions("--bot-mix", "linear_bot:1")
     assert {s["botType"] for s in sessions} == {"linear_bot"}
+
+
+def test_sessions_chain_several_moves_with_the_button_lifted_between() -> None:
+    for s in _sessions("--bot-mix", "bezier_bot:1"):
+        down = [t["isDown"] for t in s["tickInputs"]]
+        strokes = sum(1 for a, b in itertools.pairwise(down) if b and not a) + down[0]
+        assert strokes >= 2
+
+
+def test_single_move_keeps_the_legacy_one_stroke_session() -> None:
+    for s in _sessions("--single-move", "--bot-mix", "linear_bot:1"):
+        assert all(t["isDown"] for t in s["tickInputs"])
+        assert s["duration"] <= 2600
+
+
+def test_tick_rate_is_written_and_configurable() -> None:
+    for s in _sessions("--tick-hz", "120"):
+        assert s["tickHz"] == 120
+        assert abs(s["physicsTickCount"] - s["duration"] / 1000 * 120) <= 2
 
 
 def test_main_writes_jsonl(tmp_path: Path) -> None:

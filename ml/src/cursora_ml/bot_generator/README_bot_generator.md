@@ -9,12 +9,15 @@ JSONL, one session per line (same fields as the dataset):
 
 ```json
 {"index": 0, "gameType": "sheep-herding", "label": "bot", "botType": "bezier_bot",
- "duration": 1219, "physicsTickCount": 73,
- "tickInputs": [{"x": 43.5, "y": 25.89, "isDown": true}, ...]}
+ "duration": 9150, "tickHz": 240, "physicsTickCount": 2196,
+ "tickInputs": [{"x": 43.5, "y": 25.89, "isDown": true, "sampleIndex": 0}, ...]}
 ```
 
 - Grid is 200x200; coordinates are clamped to it and rounded to 2 decimals.
-- Ticks are sampled at the requested fps, with at least 2 ticks: `physicsTickCount = max(2, int(duration / 1000 * fps))`.
+- `tickInputs` are physics ticks at `tickHz` (`--tick-hz`, default 240, as in CaptchaSolve30k):
+  tick `i` happens at `i / tickHz` s, and `physicsTickCount = len(tickInputs) ≈ duration / 1000 * tickHz`.
+- The pointer is sampled at `--sample-hz` (default 60, like the human pointer samples); each
+  sample is held over the following ticks and numbered by `sampleIndex`, as in the dataset.
 - `label` is always `"bot"`; `botType` holds the bot type.
 
 ## Bot types (increasing realism)
@@ -25,8 +28,16 @@ JSONL, one session per line (same fields as the dataset):
 | `noisy_bot`  | Straight scripted path + correlated (AR(1)) noise, 0-3 random pauses where the cursor holds still, occasional short button lift during a pause.                             |
 | `bezier_bot` | Cubic Bezier path with random curvature, minimum-jerk (bell-shaped) speed profile, correlated jitter that fades near the target, and a 30% chance of overshoot-and-correct. |
 
-Start/end points are random by default; duration is derived from distance and a
-random speed (so speed is consistent with distance).
+A session chains several moves, as when a bot solves the whole game: after each move the button
+is lifted and the pointer rests (`--min-gap` to `--max-gap` ms; a fixed rest for `linear_bot`),
+then the next move goes to a new random target. Moves are added until the session reaches a
+target length drawn from a log-normal fit of the human sessions (380 CaptchaSolve30k test
+sessions: median 9.1 s, 5th-95th percentile 5.0-21.6 s, range 3.5-48.9 s), so session length
+does not tell bots from humans and the feature window drops no bots (CAPTHCA-58).
+
+Within a move, start/end points are random by default; the move's duration is derived from
+distance and a random speed (so speed is consistent with distance). `--single-move` keeps the
+old one-stroke sessions.
 
 ## Run
 
@@ -45,12 +56,14 @@ same `--seed` to reproduce a file. The last command is the legacy mode
 Tests: `uv run --package cursora-ml pytest ml`
 
 Options: `-n/--num-samples`, `-o/--output`, `--seed`, `--bot-mix`, `--game-types`,
-`--fps`, `--grid`, `--margin`, `--min-distance`, `--endpoint-mode {random,fixed}`,
-`--min-speed`, `--max-speed`, `--min-duration`, `--max-duration`.
+`--sample-hz` (alias `--fps`), `--tick-hz`, `--grid`, `--margin`, `--min-distance`,
+`--endpoint-mode {random,fixed}`, `--min-speed`, `--max-speed`, `--min-duration`,
+`--max-duration` (one move), `--session-median-ms`, `--session-sigma`, `--min-session-ms`,
+`--max-session-ms`, `--min-gap`, `--max-gap`, `--single-move`.
 Uses only the Python standard library.
 
 ## Notes for training
 
-- Calibrate start/end, duration and tick-count distributions against the real
-  human sessions so the model cannot separate classes on those alone.
+- Session length and tick rate are calibrated against the human sessions; start/end points
+  are not yet, so check them before relying on position features.
 - Evaluate per bot type, and hold out one type to test generalisation.
