@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.1.1"]
+dev = ["pytest>=9.2.0"]
 # Not installed by `pnpm bootstrap`. Enough to download the data and retrain the model
 # (`pnpm ml:data`, `pnpm ml:train`), without the CapyCap submodule.
 train = ["huggingface-hub>=2.4.0"]
